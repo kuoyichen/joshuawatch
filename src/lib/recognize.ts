@@ -34,7 +34,9 @@ export async function recognizeQuestion(
   mediaType: "image/jpeg" | "image/png" | "image/webp",
   hint?: { subject?: string; note?: string },
 ): Promise<Recognition> {
-  client ??= new Anthropic();
+  // 兩者都有時優先使用 ANTHROPIC_AUTH_TOKEN（Bearer）
+  const authToken = process.env.ANTHROPIC_AUTH_TOKEN;
+  client ??= authToken ? new Anthropic({ authToken, apiKey: null }) : new Anthropic();
 
   const hintText = [
     hint?.subject ? `使用者指定的科目：${hint.subject}` : "",
