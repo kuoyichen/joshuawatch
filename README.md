@@ -1,0 +1,38 @@
+# 錯題本 joshuawatch
+
+拍下考卷、框選錯題，系統會自動辨識完整題目、記錄提交時間、依科目／單元／題型分類，並提供複習功能。
+
+## 功能
+
+- 📷 **拍照或從相簿選取**考卷照片（手機會直接開啟後鏡頭）
+- ✂️ **框選錯題範圍**，裁切後的圖片存到 Vercel Blob；同一張考卷可以連續框選多題
+- 🔍 **辨識完整題目**：由 Claude（`claude-opus-5-5`）讀圖，輸出題目文字、選項、相關觀念
+- 🗂️ **自動分類**：科目、單元、題型（選擇／填充／計算…），可手動修改
+- 🕒 **記錄提交日期時間**與每次複習結果，資料存在 Upstash Redis
+- 🔁 **複習按鈕**：優先出從沒複習過、上次答錯、最久沒練習的題目；可依科目複習；連續答對 3 次自動標為「已精熟」
+- 🔒 選填 `APP_PASSWORD` 讓網站需要密碼才能進入
+
+## 部署到 Vercel
+
+1. 在 Vercel 匯入這個 GitHub repo（Framework 選 Next.js，其餘預設）。
+2. 專案的 **Storage** 分頁：
+   - 建立 **Blob** store 並連結到專案 → 自動加入 `BLOB_READ_WRITE_TOKEN`。
+     建立時若選 **Public**，請另外設定 `BLOB_ACCESS=public`（預設為 private）。
+   - 從 Marketplace 加入 **Upstash Redis** 並連結到專案 → 自動加入 `KV_REST_API_URL`、`KV_REST_API_TOKEN`。
+3. **Settings → Environment Variables** 手動加入：
+   - `ANTHROPIC_API_KEY`：到 <https://platform.claude.com/settings/keys> 建立
+   - （選填）`APP_PASSWORD`：網站密碼
+4. 重新部署（Deployments → Redeploy），讓環境變數生效。
+
+## 本機開發
+
+```bash
+npm install
+cp .env.example .env.local   # 填入上面的環境變數（或用 `vercel env pull .env.local`）
+npm run dev
+```
+
+## 資料結構（Redis）
+
+- `wq:index`：sorted set，成員為錯題 id，分數為建立時間
+- `wq:item:{id}`：錯題 JSON（題目、分類、圖片位置、複習紀錄）

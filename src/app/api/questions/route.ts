@@ -1,0 +1,85 @@
+import { NextRequest, NextResponse } from "next/server";
+import { put } from "@vercel/blob";
+import { recognizeQuestion } from "@/lib/recognize";
+import { listQuestions, saveQuestion } from "@/lib/store";
+import { BLOB_ACCESS } from "@/lib/blob";
+import type { WrongQuestion } from "@/lib/types";
+
+export const maxDuration = 120;
+
+const ALLOWED = ["image/jpeg", "image/png", "image/webp"] as const;
+type Allowed = (typeof ALLOWED)[number];
+
+export async function GET() {
+  try {
+    const questions = await listQuestions();
+    return NextResponse.json({ questions });
+  } catch (err) {
+    console.error(err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "讀取失敗" },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const form = await req.formData();
+  const image = form.get("image");
+  const subjectHint = String(form.get("subject") ?? "").trim();
+  const note = String(form.get("note") ?? "").trim();
+
+  if (!(image instanceof File) || image.size === 0) {
+    return NextResponse.json({ error: "請提供題目圖片" }, { status: 400 });
+  }
+  const mediaType = (image.type || "image/jpeg") as Allowed;
+  if (!ALLOWED.includes(mediaType)) {
+    return NextResponse.json({ error: "只支援 JPEG、PNG、WebP 圖片" }, { status: 400 });
+  }
+  if (image.size > 4 * 1024 * 1024) {
+    return NextResponse.json({ error: "圖片太大（上限 4MB）" }, { status: 413 });
+  }
+
+  const bytes = Buffer.from(await image.arrayBuffer());
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  const ext = mediaType === "image/png" ? "png" : mediaType === "image/webp" ? "webp" : "jpg";
+
+  try {
+    const [blob, rec] = await Promise.all([
+      put(`wrong-questions/${createdAt.slice(0, 10)}/${id}.${ext}`, bytes, {
+        access: BLOB_ACCESS,
+        contentType: mediaType,
+        addRandomSuffix: true,
+      }),
+      recognizeQuestion(bytes.toString("base64"), mediaType, { subject: subjectHint, note }),
+    ]);
+
+    const q: WrongQuestion = {
+      id,
+      createdAt,
+      imagePathname: blob.pathname,
+      imageUrl: blob.url,
+      subject: subjectHint || rec.subject,
+      topic: rec.topic,
+      questionType: rec.questionType,
+      questionText: rec.questionText,
+      options: rec.options,
+      keyConcepts: rec.keyConcepts,
+      note,
+      reviewCount: 0,
+      correctCount: 0,
+      lastReviewedAt: null,
+      lastResult: null,
+      mastered: false,
+    };
+    await saveQuestion(q);
+    return NextResponse.json({ question: q }, { status: 201 });
+  } catch (err) {
+    console.error("建立錯題失敗", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "建立錯題失敗" },
+      { status: 500 },
+    );
+  }
+}
