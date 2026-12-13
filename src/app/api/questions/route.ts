@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { put } from "@vercel/blob";
 import { recognizeQuestion } from "@/lib/recognize";
 import { listQuestions, saveQuestion } from "@/lib/store";
-import { BLOB_ACCESS } from "@/lib/blob";
+import { putImage } from "@/lib/blob";
 import type { WrongQuestion } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -47,11 +46,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const [blob, rec] = await Promise.all([
-      put(`wrong-questions/${createdAt.slice(0, 10)}/${id}.${ext}`, bytes, {
-        access: BLOB_ACCESS,
-        contentType: mediaType,
-        addRandomSuffix: true,
-      }),
+      putImage(`wrong-questions/${createdAt.slice(0, 10)}/${id}.${ext}`, bytes, mediaType),
       recognizeQuestion(bytes.toString("base64"), mediaType, { subject: subjectHint, note }),
     ]);
 
@@ -60,6 +55,7 @@ export async function POST(req: NextRequest) {
       createdAt,
       imagePathname: blob.pathname,
       imageUrl: blob.url,
+      imageAccess: blob.access,
       subject: subjectHint || rec.subject,
       topic: rec.topic,
       questionType: rec.questionType,

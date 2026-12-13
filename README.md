@@ -17,7 +17,7 @@
 1. 在 Vercel 匯入這個 GitHub repo（Framework 選 Next.js，其餘預設）。
 2. 專案的 **Storage** 分頁：
    - 建立 **Blob** store 並連結到專案 → 自動加入 `BLOB_READ_WRITE_TOKEN`。
-     建立時若選 **Public**，請另外設定 `BLOB_ACCESS=public`（預設為 private）。
+     Public 或 Private 都可以，程式會自動配合（也可用 `BLOB_ACCESS` 指定）。
    - 從 Marketplace 加入 **Upstash Redis** 並連結到專案 → 自動加入 `KV_REST_API_URL`、`KV_REST_API_TOKEN`。
 3. **Settings → Environment Variables** 手動加入：
    - `ANTHROPIC_API_KEY`：到 <https://platform.claude.com/settings/keys> 建立

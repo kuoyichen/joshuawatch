@@ -13,6 +13,7 @@ export interface WrongQuestion {
   createdAt: string; // ISO 時間
   imagePathname: string; // Vercel Blob pathname
   imageUrl: string; // Vercel Blob URL
+  imageAccess?: "public" | "private";
   subject: string; // 科目，例如 數學
   topic: string; // 單元／主題，例如 一元二次方程式
   questionType: QuestionType | string;

@@ -9,7 +9,8 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/questions/[
   const q = await getQuestion(id);
   if (!q) return NextResponse.json({ error: "找不到這題" }, { status: 404 });
 
-  if (BLOB_ACCESS === "public") return NextResponse.redirect(q.imageUrl);
+  const access = q.imageAccess ?? BLOB_ACCESS;
+  if (access === "public") return NextResponse.redirect(q.imageUrl);
 
   const result = await get(q.imageUrl, { access: "private" });
   if (!result) return NextResponse.json({ error: "找不到圖片" }, { status: 404 });
