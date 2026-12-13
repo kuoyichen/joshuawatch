@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+body {
+  font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}

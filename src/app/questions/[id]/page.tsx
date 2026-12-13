@@ -1,0 +1,150 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { WrongQuestion } from "@/lib/types";
+import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
+
+const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
+
+export default function QuestionDetail({ params }: PageProps<"/questions/[id]">) {
+  const { id } = use(params);
+  const router = useRouter();
+  const [q, setQ] = useState<WrongQuestion | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ subject: "", topic: "", questionType: "", questionText: "", note: "" });
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch(`/api/questions/${id}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("找不到這題"))))
+      .then((d) => setQ(d.question))
+      .catch((e) => setError(e.message));
+  }, [id]);
+
+  function startEdit() {
+    if (!q) return;
+    setForm({
+      subject: q.subject,
+      topic: q.topic,
+      questionType: q.questionType,
+      questionText: q.questionText,
+      note: q.note,
+    });
+    setEditing(true);
+  }
+
+  async function patch(body: Record<string, unknown>) {
+    const res = await fetch(`/api/questions/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return setError("儲存失敗");
+    setQ((await res.json()).question);
+    setEditing(false);
+  }
+
+  async function remove() {
+    if (!confirm("確定要刪除這題錯題嗎？")) return;
+    const res = await fetch(`/api/questions/${id}`, { method: "DELETE" });
+    if (!res.ok) return setError("刪除失敗");
+    router.push("/questions");
+  }
+
+  if (error) return <p className="text-red-600">{error}</p>;
+  if (!q) return <p className="text-slate-500">載入中…</p>;
+
+  return (
+    <div className="space-y-4">
+      <button onClick={() => router.back()} className="text-sm text-blue-600">
+        ← 返回
+      </button>
+
+      {!editing ? (
+        <article className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
+          <Tags q={q} />
+          <QuestionBody q={q} />
+          {q.keyConcepts.length > 0 && (
+            <p className="text-sm text-slate-600">💡 相關觀念：{q.keyConcepts.join("、")}</p>
+          )}
+          {q.note && <p className="text-sm text-slate-600">📝 備註：{q.note}</p>}
+          <div className="text-xs text-slate-400 space-y-0.5">
+            <p>提交時間：{formatDateTime(q.createdAt)}</p>
+            <p>
+              已複習 {q.reviewCount} 次・答對 {q.correctCount} 次
+              {q.lastReviewedAt && `・上次複習 ${formatDateTime(q.lastReviewedAt)}`}
+            </p>
+          </div>
+        </article>
+      ) : (
+        <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3 text-sm">
+          {(["subject", "topic"] as const).map((k) => (
+            <label key={k} className="block">
+              {k === "subject" ? "科目" : "單元"}
+              <input
+                value={form[k]}
+                onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+          ))}
+          <label className="block">
+            題型
+            <select
+              value={form.questionType}
+              onChange={(e) => setForm({ ...form, questionType: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+            >
+              {TYPES.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            題目
+            <textarea
+              value={form.questionText}
+              onChange={(e) => setForm({ ...form, questionText: e.target.value })}
+              rows={6}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+          </label>
+          <label className="block">
+            備註
+            <input
+              value={form.note}
+              onChange={(e) => setForm({ ...form, note: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+          </label>
+          <div className="flex gap-2">
+            <button onClick={() => patch(form)} className="flex-1 py-2 rounded-xl bg-blue-600 text-white">
+              儲存
+            </button>
+            <button onClick={() => setEditing(false)} className="flex-1 py-2 rounded-xl border border-slate-300">
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!editing && (
+        <div className="grid grid-cols-3 gap-2 text-sm">
+          <button onClick={startEdit} className="py-2 rounded-xl border border-slate-300 bg-white">
+            ✏️ 修改
+          </button>
+          <button
+            onClick={() => patch({ mastered: !q.mastered })}
+            className="py-2 rounded-xl border border-slate-300 bg-white"
+          >
+            {q.mastered ? "↩️ 取消精熟" : "⭐ 標為精熟"}
+          </button>
+          <button onClick={remove} className="py-2 rounded-xl border border-rose-300 text-rose-600 bg-white">
+            🗑️ 刪除
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
