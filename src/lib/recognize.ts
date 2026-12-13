@@ -44,7 +44,7 @@ export async function recognizeQuestion(
     .join("\n");
 
   const response = await client.beta.messages.parse({
-    model: "claude-opus-5-5",
+    model: "claude-sonnet-5-5",
     max_tokens: 16000,
     // 拒答時由伺服器自動改用其他模型重試
     betas: ["server-side-fallback-2026-07-01"],
