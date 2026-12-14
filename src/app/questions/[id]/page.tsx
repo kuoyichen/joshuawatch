@@ -8,6 +8,7 @@ import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
 import { isMulti } from "@/components/AnswerForm";
 import { useProjects } from "@/lib/project-cache";
 import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
+import { MathText } from "@/components/MathText";
 
 const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
 
@@ -129,9 +130,9 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
               <summary className="cursor-pointer font-semibold">查看正確答案與解析</summary>
               <p className="mt-2">
                 <span className="font-semibold">正確答案：</span>
-                {q.answerText || q.correctOptions?.map((i) => q.options[i]).join("、")}
+                <MathText text={q.answerText || q.correctOptions?.map((i) => q.options[i]).join("、")} />
               </p>
-              {q.explanation && <p className="mt-2 whitespace-pre-wrap leading-relaxed">{q.explanation}</p>}
+              {q.explanation && <p className="mt-2 whitespace-pre-wrap leading-relaxed"><MathText text={q.explanation} /></p>}
             </details>
           ) : (
             <button onClick={solve} disabled={solving} className="text-sm text-slate-900 underline">
@@ -216,7 +217,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
                       })
                     }
                   />
-                  {o}
+                  <span><MathText text={o} /></span>
                 </label>
               ))}
             </fieldset>
