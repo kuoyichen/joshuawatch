@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { WrongQuestion } from "@/lib/types";
 import { hasAnswer, isChoiceCorrect, normalizeAnswer, withReview } from "@/lib/review-logic";
+import { MathText } from "@/components/MathText";
 
 export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
@@ -105,7 +106,7 @@ export function AnswerForm({
                     >
                       {picked ? "" : ""}
                     </span>
-                    <span className="flex-1">{o}</span>
+                    <span className="flex-1"><MathText text={o} /></span>
                     {result && correctSet.has(i) && <span className="text-emerald-600"></span>}
                     {result && picked && !correctSet.has(i) && <span className="text-rose-500"></span>}
                   </button>
@@ -149,13 +150,13 @@ export function AnswerForm({
           {graded?.answerText && (
             <p>
               <span className="font-semibold">正確答案：</span>
-              {graded.answerText}
+              <MathText text={graded.answerText} />
             </p>
           )}
           {graded?.explanation && (
             <div className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed whitespace-pre-wrap">
               <p className="font-semibold mb-1">解析</p>
-              {graded.explanation}
+              <MathText text={graded.explanation} />
             </div>
           )}
           <button onClick={onNext} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium">

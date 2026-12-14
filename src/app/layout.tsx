@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 import "react-image-crop/dist/ReactCrop.css";
 import { NavBar } from "@/components/NavBar";

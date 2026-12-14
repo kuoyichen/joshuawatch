@@ -1,4 +1,5 @@
 import type { WrongQuestion } from "@/lib/types";
+import { MathText } from "@/components/MathText";
 
 export function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("zh-TW", {
@@ -31,12 +32,12 @@ export function QuestionBody({
 }) {
   return (
     <div className="space-y-3">
-      <p className="whitespace-pre-wrap leading-relaxed text-[17px]">{q.questionText}</p>
+      <p className="whitespace-pre-wrap leading-relaxed text-[17px]"><MathText text={q.questionText} /></p>
       {showOptions && q.options.length > 0 && (
         <ul className="space-y-1">
           {q.options.map((o, i) => (
             <li key={i} className="px-3 py-2 rounded-lg border border-slate-200">
-              {o}
+              <MathText text={o} />
             </li>
           ))}
         </ul>

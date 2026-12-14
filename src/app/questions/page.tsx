@@ -8,6 +8,7 @@ import { useProjects, renameProject, removeProject, createProject } from "@/lib/
 import { inProject } from "@/lib/review-logic";
 import { Tags, formatDateTime } from "@/components/QuestionView";
 import { Chip, ProjectPicker } from "@/components/ProjectPicker";
+import { MathText } from "@/components/MathText";
 
 export default function QuestionsPage() {
   const { questions: all, error } = useQuestions();
@@ -241,7 +242,7 @@ export default function QuestionsPage() {
                       }}
                       className="flex-1 min-w-0 block px-4 py-3 space-y-1"
                     >
-                      <p className="line-clamp-2">{q.questionText}</p>
+                      <p className="line-clamp-2"><MathText text={q.questionText} /></p>
                       <div className="flex items-center justify-between gap-2">
                         <Tags q={q} />
                         <span className="text-xs text-slate-400 shrink-0">{formatDateTime(q.createdAt)}</span>
