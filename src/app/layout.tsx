@@ -12,6 +12,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // 像 App 一樣固定縮放，避免不小心雙指放大後畫面右邊被切掉、底部選單少一格
+  maximumScale: 1,
+  userScalable: false,
   themeColor: "#ffffff",
 };
 

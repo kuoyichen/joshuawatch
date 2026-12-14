@@ -18,7 +18,7 @@ function nudge(hour: number | undefined): string {
  */
 export async function sendDailyReminder(force = false, hour?: number) {
   const due = (await listQuestions()).filter((q) => isDue(q));
-  if (due.length === 0 && !force) return { due: 0, sent: 0, removed: 0 };
+  if (due.length === 0 && !force) return { due: 0, sent: 0, removed: 0, results: {} };
 
   const byStage = new Map<string, number>();
   for (const q of due) {

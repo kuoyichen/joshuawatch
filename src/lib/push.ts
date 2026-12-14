@@ -40,29 +40,39 @@ export interface PushPayload {
   tag?: string;
 }
 
-/** 推播給所有已訂閱的裝置；失效的訂閱會自動移除。 */
-export async function sendToAll(payload: PushPayload): Promise<{ sent: number; removed: number }> {
+export interface SendResult {
+  sent: number;
+  removed: number;
+  /** 每個訂閱的結果（endpoint → "ok" 或錯誤代碼），用來診斷「通知沒送出」。 */
+  results: Record<string, string>;
+}
+
+/** 推播給所有已訂閱的裝置；失效或金鑰不符的訂閱會自動移除。 */
+export async function sendToAll(payload: PushPayload): Promise<SendResult> {
   const keys = await vapidKeys();
   webpush.setVapidDetails("https://joshuawatch.vercel.app", keys.publicKey, keys.privateKey);
   const all = (await redis().hgetall<Record<string, unknown>>(SUBS_KEY)) ?? {};
   let sent = 0;
   let removed = 0;
+  const results: Record<string, string> = {};
   await Promise.all(
     Object.entries(all).map(async ([endpoint, raw]) => {
-      const sub = (typeof raw === "string" ? JSON.parse(raw) : raw) as PushSubscription;
       try {
-        await webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 60 * 60 * 12 });
+        const sub = (typeof raw === "string" ? JSON.parse(raw) : raw) as PushSubscription;
+        await webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 60 * 60 * 12, urgency: "high" });
         sent++;
+        results[endpoint] = "ok";
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
-        if (status === 404 || status === 410) {
+        results[endpoint] = status ? `HTTP ${status}` : String((err as Error)?.message ?? err).slice(0, 120);
+        // 404/410：訂閱已失效；400/403：訂閱資料壞掉或 VAPID 金鑰不符，都無法再用
+        if (status === 400 || status === 403 || status === 404 || status === 410) {
           await removeSubscription(endpoint);
           removed++;
-        } else {
-          console.error("推播失敗", status, err);
         }
+        console.error("推播失敗", endpoint.slice(0, 60), status, (err as { body?: string }).body ?? err);
       }
     }),
   );
-  return { sent, removed };
+  return { sent, removed, results };
 }

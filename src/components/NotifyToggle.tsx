@@ -14,6 +14,45 @@ async function getRegistration() {
   return navigator.serviceWorker.register("/sw.js");
 }
 
+function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array) {
+  if (!a) return false;
+  const x = new Uint8Array(a);
+  return x.length === b.length && x.every((v, i) => v === b[i]);
+}
+
+/**
+ * 確保這台裝置有用「目前伺服器的金鑰」訂閱，並把訂閱存到伺服器。
+ * fresh = true 時會先取消舊訂閱再重新訂閱（舊訂閱失效時用）。
+ */
+async function ensureSubscribed(fresh = false): Promise<PushSubscription> {
+  const reg = await getRegistration();
+  await navigator.serviceWorker.ready;
+  const { publicKey } = await (await fetch("/api/push/key")).json();
+  const key = urlBase64ToUint8Array(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && (fresh || !sameKey(sub.options?.applicationServerKey, key))) {
+    await sub.unsubscribe().catch(() => {});
+    sub = null;
+  }
+  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  const res = await fetch("/api/push/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(sub),
+  });
+  if (!res.ok) throw new Error("訂閱失敗，請稍後再試");
+  return sub;
+}
+
+async function sendTest(endpoint: string) {
+  const res = await fetch("/api/push/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint }),
+  });
+  return (await res.json().catch(() => ({}))) as { sent?: number; mine?: string; error?: string };
+}
+
 /** 開啟／關閉複習提醒通知。 */
 export function NotifyToggle() {
   const [state, setState] = useState<State>("loading");
@@ -63,6 +102,8 @@ export function NotifyToggle() {
       const reg = await getRegistration();
       const sub = await reg.pushManager.getSubscription();
       setState(sub ? "on" : "off");
+      // 每次打開都把訂閱同步到伺服器（伺服器那邊若被清掉或金鑰換過，會自動補回）
+      if (sub && Notification.permission === "granted") ensureSubscribed().catch(() => {});
     })().catch(() => setState("unsupported"));
   }, []);
 
@@ -75,21 +116,7 @@ export function NotifyToggle() {
         setState(permission === "denied" ? "denied" : "off");
         return;
       }
-      const reg = await getRegistration();
-      await navigator.serviceWorker.ready;
-      const { publicKey } = await (await fetch("/api/push/key")).json();
-      const sub =
-        (await reg.pushManager.getSubscription()) ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
-        }));
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sub),
-      });
-      if (!res.ok) throw new Error("訂閱失敗");
+      await ensureSubscribed();
       setState("on");
       await test();
     } catch (e) {
@@ -120,14 +147,29 @@ export function NotifyToggle() {
   }
 
   async function test() {
-    const r = await (await fetch("/api/push/test", { method: "POST" })).json();
-    setMsg(r.sent > 0 ? "已送出一則測試通知，請看看手機通知欄。" : "測試通知沒有送出，請稍後再試。");
+    setBusy(true);
+    setMsg("傳送中…");
+    try {
+      let sub = await ensureSubscribed();
+      let r = await sendTest(sub.endpoint);
+      if (r.mine !== "ok" && !r.error) {
+        // 這台裝置的訂閱失效了：重新訂閱一次再試
+        sub = await ensureSubscribed(true);
+        r = await sendTest(sub.endpoint);
+      }
+      if (r.mine === "ok") setMsg("已送出一則測試通知，請看看手機通知欄。");
+      else setMsg(`測試通知沒有送出（${r.error ?? r.mine ?? "未知原因"}），請關閉通知後再重新開啟一次。`);
+    } catch (e) {
+      setMsg(`測試通知沒有送出（${e instanceof Error ? e.message : "未知原因"}）`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <section className="space-y-2 py-1">
       <div className="flex items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-sm text-slate-900">複習提醒</h2>
           <p className="text-xs text-slate-500">
             {state === "on" && hours.length > 0
