@@ -6,6 +6,7 @@ import ReactCrop, { type Crop, type PercentCrop, type PixelCrop } from "react-im
 import type { WrongQuestion } from "@/lib/types";
 import { upsertCachedQuestion } from "@/lib/question-cache";
 import { QuestionBody, Tags } from "@/components/QuestionView";
+import { ProjectPicker } from "@/components/ProjectPicker";
 
 const MAX_SIDE = 2000; // 上傳前縮小，避免超過大小限制
 const CONCURRENCY = 3; // 同時辨識的題數
@@ -57,6 +58,7 @@ export default function AddPage() {
   const [pixelCrop, setPixelCrop] = useState<PixelCrop>();
   const [subject, setSubject] = useState("");
   const [note, setNote] = useState("");
+  const [projectId, setProjectId] = useState("");
   const [items, setItems] = useState<Selection[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -123,6 +125,7 @@ export default function AddPage() {
       fd.append("image", it.blob, "question.jpg");
       if (subject.trim()) fd.append("subject", subject.trim());
       if (note.trim()) fd.append("note", note.trim());
+      if (projectId) fd.append("projectId", projectId);
       const res = await fetch("/api/questions", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `上傳失敗（${res.status}）`);
@@ -279,6 +282,10 @@ export default function AddPage() {
           )}
 
           <div className="grid grid-cols-1 gap-3">
+            <div className="text-sm space-y-1">
+              <p>專案（選填）</p>
+              <ProjectPicker value={projectId} onChange={setProjectId} noneLabel="不指定" />
+            </div>
             <label className="text-sm">
               科目（選填，留空自動判斷）
               <input

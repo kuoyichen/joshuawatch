@@ -29,6 +29,7 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
       .filter((i) => Number.isInteger(i) && i >= 0 && i < updated.options.length)
       .sort((a, b) => a - b);
   }
+  if ("projectId" in body) updated.projectId = body.projectId ? String(body.projectId) : null;
   if (typeof body.multipleAnswers === "boolean") updated.multipleAnswers = body.multipleAnswers;
   if (typeof body.answerText === "string") updated.answerText = body.answerText.trim();
   if (typeof body.explanation === "string") updated.explanation = body.explanation.trim();

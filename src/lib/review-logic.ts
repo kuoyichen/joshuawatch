@@ -21,6 +21,13 @@ export function isChoiceCorrect(q: WrongQuestion, selected: number[]): boolean {
   return picked.length === answer.length && picked.every((v, i) => v === answer[i]);
 }
 
+/** project 為空表示全部；"none" 表示未分類。 */
+export function inProject(q: WrongQuestion, project?: string): boolean {
+  if (!project) return true;
+  if (project === "none") return !q.projectId;
+  return q.projectId === project;
+}
+
 /**
  * 挑選下一題複習：
  * 預設只出「今天該複習」的題目（依 0／1／3／7 天排程），越早到期越優先、答錯的優先。
@@ -28,11 +35,12 @@ export function isChoiceCorrect(q: WrongQuestion, selected: number[]): boolean {
  */
 export function pickForReview(
   all: WrongQuestion[],
-  opts: { subject?: string; excludeId?: string; mode?: "due" | "all" } = {},
+  opts: { subject?: string; project?: string; excludeId?: string; mode?: "due" | "all" } = {},
 ): WrongQuestion | null {
   let pool = all.filter(
     (q) =>
       (!opts.subject || q.subject === opts.subject) &&
+      inProject(q, opts.project) &&
       (opts.mode === "all" ? !q.mastered : isDue(q)),
   );
   if (pool.length > 1 && opts.excludeId) {

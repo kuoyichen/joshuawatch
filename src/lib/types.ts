@@ -26,6 +26,7 @@ export interface WrongQuestion {
   answerText?: string; // 非選擇題的標準答案
   explanation?: string; // 解析
   note: string; // 使用者備註
+  projectId?: string | null; // 使用者自訂的專案（例如「第二次段考」）；沒有則為未分類
   // 複習紀錄
   reviewCount: number;
   correctCount: number;
@@ -35,4 +36,11 @@ export interface WrongQuestion {
   stage?: number; // 已完成的複習階段數（0～4，對應第 0、1、3、7 天）
   nextReviewAt?: string | null; // 下次該複習的時間；null 表示已完成全部階段
   mastered: boolean;
+}
+
+/** 使用者自訂的專案，用來把錯題分組（例如依考試或科目）。 */
+export interface Project {
+  id: string;
+  name: string;
+  createdAt: string;
 }

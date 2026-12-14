@@ -1,5 +1,5 @@
 import { redis } from "./redis";
-import type { WrongQuestion } from "./types";
+import type { Project, WrongQuestion } from "./types";
 
 const INDEX_KEY = "wq:index"; // sorted set，score = 建立時間
 const itemKey = (id: string) => `wq:item:${id}`;
@@ -27,6 +27,30 @@ export async function listQuestions(): Promise<WrongQuestion[]> {
 
 export async function deleteQuestion(id: string): Promise<void> {
   await redis().pipeline().del(itemKey(id)).zrem(INDEX_KEY, id).exec();
+}
+
+// ---- 專案 ----
+const PROJECTS_KEY = "wq:projects"; // hash：id → Project
+
+export async function listProjects(): Promise<Project[]> {
+  const m = await redis().hgetall<Record<string, Project>>(PROJECTS_KEY);
+  return Object.values(m ?? {}).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function getProject(id: string): Promise<Project | null> {
+  return (await redis().hget<Project>(PROJECTS_KEY, id)) ?? null;
+}
+
+export async function saveProject(p: Project): Promise<void> {
+  await redis().hset(PROJECTS_KEY, { [p.id]: p });
+}
+
+/** 刪除專案；裡面的錯題不會刪除，只是變回未分類。 */
+export async function deleteProject(id: string): Promise<void> {
+  const qs = (await listQuestions()).filter((q) => q.projectId === id);
+  const p = redis().pipeline().hdel(PROJECTS_KEY, id);
+  for (const q of qs) p.set(itemKey(q.id), { ...q, projectId: null });
+  await p.exec();
 }
 
 // 純邏輯放在 review-logic.ts，前端也能直接使用

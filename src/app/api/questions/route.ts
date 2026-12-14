@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
   const image = form.get("image");
   const subjectHint = String(form.get("subject") ?? "").trim();
   const note = String(form.get("note") ?? "").trim();
+  const projectId = String(form.get("projectId") ?? "").trim() || null;
 
   if (!(image instanceof File) || image.size === 0) {
     return NextResponse.json({ error: "請提供題目圖片" }, { status: 400 });
@@ -66,6 +67,7 @@ export async function POST(req: NextRequest) {
       keyConcepts: rec.keyConcepts,
       multipleAnswers: rec.multipleAnswers,
       note,
+      projectId,
       reviewCount: 0,
       correctCount: 0,
       lastReviewedAt: null,
