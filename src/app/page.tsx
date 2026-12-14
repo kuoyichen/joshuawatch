@@ -1,21 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import type { WrongQuestion } from "@/lib/types";
+import { useQuestions } from "@/lib/question-cache";
 import { isDue, STAGE_LABELS, STAGE_TIPS } from "@/lib/schedule";
 import { NotifyToggle } from "@/components/NotifyToggle";
 
 export default function Home() {
-  const [questions, setQuestions] = useState<WrongQuestion[] | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    fetch("/api/questions")
-      .then((r) => (r.ok ? r.json() : r.json().then((d) => Promise.reject(new Error(d.error || "讀取失敗")))))
-      .then((d) => setQuestions(d.questions))
-      .catch((e) => setError(e.message));
-  }, []);
+  const { questions, error } = useQuestions();
 
   const due = questions?.filter((q) => isDue(q)) ?? [];
   const mastered = questions?.filter((q) => q.mastered).length ?? 0;

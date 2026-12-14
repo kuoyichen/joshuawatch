@@ -3,6 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { WrongQuestion } from "@/lib/types";
+import { useCachedQuestion, removeCachedQuestion, upsertCachedQuestion } from "@/lib/question-cache";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
 import { isMulti } from "@/components/AnswerForm";
 import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
@@ -12,7 +13,10 @@ const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", 
 export default function QuestionDetail({ params }: PageProps<"/questions/[id]">) {
   const { id } = use(params);
   const router = useRouter();
-  const [q, setQ] = useState<WrongQuestion | null>(null);
+  const cached = useCachedQuestion(id);
+  const [fetched, setQ] = useState<WrongQuestion | null>(null);
+  // 先顯示快取裡的這題，伺服器回來後換成最新的
+  const q = fetched ?? cached ?? null;
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     subject: "",
@@ -31,7 +35,10 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
   useEffect(() => {
     fetch(`/api/questions/${id}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("找不到這題"))))
-      .then((d) => setQ(d.question))
+      .then((d) => {
+        setQ(d.question);
+        upsertCachedQuestion(d.question);
+      })
       .catch((e) => setError(e.message));
   }, [id]);
 
@@ -58,7 +65,9 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
       body: JSON.stringify(body),
     });
     if (!res.ok) return setError("儲存失敗");
-    setQ((await res.json()).question);
+    const updated = (await res.json()).question;
+    setQ(updated);
+    upsertCachedQuestion(updated);
     setEditing(false);
   }
 
@@ -70,12 +79,14 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
     setSolving(false);
     if (!res.ok) return setError(data.error || "解題失敗");
     setQ(data.question);
+    upsertCachedQuestion(data.question);
   }
 
   async function remove() {
     if (!confirm("確定要刪除這題錯題嗎？")) return;
     const res = await fetch(`/api/questions/${id}`, { method: "DELETE" });
     if (!res.ok) return setError("刪除失敗");
+    removeCachedQuestion(id);
     router.push("/questions");
   }
 

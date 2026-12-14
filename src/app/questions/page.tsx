@@ -1,23 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { WrongQuestion } from "@/lib/types";
+import { useQuestions } from "@/lib/question-cache";
 import { Tags, formatDateTime } from "@/components/QuestionView";
 
 export default function QuestionsPage() {
-  const [all, setAll] = useState<WrongQuestion[] | null>(null);
+  const { questions: all, error } = useQuestions();
   const [subject, setSubject] = useState("");
   const [type, setType] = useState("");
   const [hideMastered, setHideMastered] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    fetch("/api/questions")
-      .then((r) => (r.ok ? r.json() : r.json().then((d) => Promise.reject(new Error(d.error || "讀取失敗")))))
-      .then((d) => setAll(d.questions))
-      .catch((e) => setError(e.message));
-  }, []);
 
   const subjects = useMemo(() => [...new Set(all?.map((q) => q.subject))], [all]);
   const types = useMemo(() => [...new Set(all?.map((q) => q.questionType))], [all]);

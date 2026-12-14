@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import ReactCrop, { type Crop, type PercentCrop, type PixelCrop } from "react-image-crop";
 import type { WrongQuestion } from "@/lib/types";
+import { upsertCachedQuestion } from "@/lib/question-cache";
 import { QuestionBody, Tags } from "@/components/QuestionView";
 
 const MAX_SIDE = 2000; // 上傳前縮小，避免超過大小限制
@@ -126,6 +127,7 @@ export default function AddPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `上傳失敗（${res.status}）`);
       update(it.key, { status: "done", question: data.question });
+      upsertCachedQuestion(data.question);
     } catch (e) {
       update(it.key, { status: "error", error: e instanceof Error ? e.message : "上傳失敗" });
     }

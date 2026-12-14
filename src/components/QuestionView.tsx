@@ -44,7 +44,8 @@ export function QuestionBody({
       {showImage && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={`/api/questions/${q.id}/image`}
+          // public 的圖片直接從 Blob CDN 載入，不用繞經伺服器
+          src={q.imageAccess === "public" ? q.imageUrl : `/api/questions/${q.id}/image`}
           alt="錯題原始照片"
           className="w-full rounded-lg border border-slate-100"
         />

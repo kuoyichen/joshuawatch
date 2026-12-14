@@ -4,8 +4,12 @@ import { z } from "zod";
 
 const MODEL = "claude-sonnet-5-5";
 
+const MultipleAnswers = z
+  .boolean()
+  .describe("選擇題是否為多選題（可能有一個以上正確選項）；非選擇題為 false");
+
 const AnswerFields = {
-  multipleAnswers: z.boolean().describe("選擇題是否為多選題（可能有一個以上正確選項）；非選擇題為 false"),
+  multipleAnswers: MultipleAnswers,
   correctOptions: z
     .array(z.number().int())
     .describe("選擇題正確選項在 options 陣列中的索引（從 0 開始）；非選擇題為空陣列"),
@@ -30,7 +34,7 @@ const RecognitionSchema = z.object({
     ),
   options: z.array(z.string()).describe("選擇題的選項，依序列出，例如 ['(A) 3', '(B) 5']；沒有選項則為空陣列"),
   keyConcepts: z.array(z.string()).describe("解這題需要的 1～4 個關鍵觀念，繁體中文"),
-  ...AnswerFields,
+  multipleAnswers: MultipleAnswers,
 });
 
 export type Recognition = z.infer<typeof RecognitionSchema>;
@@ -39,9 +43,8 @@ const SolutionSchema = z.object(AnswerFields);
 export type Solution = z.infer<typeof SolutionSchema>;
 
 const SYSTEM_PROMPT = `你是協助學生整理錯題本的助手。使用者會給你一張從考卷上框選下來的題目照片。
-請完整、逐字地辨識題目內容，判斷它的科目、單元與題型，並自己把題目解出來，給出正確答案與解析。
+請完整、逐字地辨識題目內容，判斷它的科目、單元與題型。（解題會另外進行，這裡不用解。）
 - 題目文字只辨識題目本身；忽略學生寫的答案、塗改、打勾打叉。
-- 學生的作答通常是錯的，不要照抄。老師的紅筆訂正可以當參考，但仍要自己算過確認。
 - 題目若標示「多選題」或有多個正確選項，multipleAnswers 設為 true。
 - 若題目部分模糊或被切掉，盡力推測並在不確定處加上（？）。
 - 分類用繁體中文（台灣用語）。同一科目的名稱請保持一致，例如一律用「數學」而不是「算數」。`;
@@ -66,6 +69,10 @@ function cleanOptions<T extends { correctOptions: number[] }>(r: T, optionCount:
   };
 }
 
+/**
+ * 辨識題目（不解題）。轉錄與分類不需要深入推理，用 low effort 讓使用者更快看到結果；
+ * 解題另外用預設 effort 在背景進行（見 solveQuestion）。
+ */
 export async function recognizeQuestion(
   imageBase64: string,
   mediaType: ImageMediaType,
@@ -85,13 +92,13 @@ export async function recognizeQuestion(
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     system: SYSTEM_PROMPT,
-    output_config: { format: zodOutputFormat(RecognitionSchema) },
+    output_config: { effort: "low", format: zodOutputFormat(RecognitionSchema) },
     messages: [
       {
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
-          { type: "text", text: `請辨識這道錯題、分類並解題。${hintText ? `\n${hintText}` : ""}` },
+          { type: "text", text: `請辨識這道錯題並分類。${hintText ? `\n${hintText}` : ""}` },
         ],
       },
     ],
@@ -99,10 +106,10 @@ export async function recognizeQuestion(
 
   if (response.stop_reason === "refusal") throw new Error("模型拒絕處理這張圖片");
   if (!response.parsed_output) throw new Error("無法解析辨識結果");
-  return cleanOptions(response.parsed_output, response.parsed_output.options.length);
+  return response.parsed_output;
 }
 
-/** 替還沒有答案的舊錯題補上正確答案與解析。 */
+/** 替還沒有答案的錯題補上正確答案與解析（新增後在背景執行，舊錯題則在第一次作答時執行）。 */
 export async function solveQuestion(q: {
   questionText: string;
   options: string[];

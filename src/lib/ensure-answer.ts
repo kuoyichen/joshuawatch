@@ -1,18 +1,23 @@
 import { readImage } from "./blob";
-import { solveQuestion } from "./recognize";
-import { saveQuestion } from "./store";
+import { solveQuestion, type ImageMediaType } from "./recognize";
+import { getQuestion, saveQuestion } from "./store";
+import { hasAnswer } from "./review-logic";
 import type { WrongQuestion } from "./types";
 
-export function hasAnswer(q: WrongQuestion): boolean {
-  return q.options.length > 0 ? (q.correctOptions?.length ?? 0) > 0 : Boolean(q.answerText?.trim());
-}
+export { hasAnswer };
 
-/** 舊錯題沒有答案時，請 Claude 解題並存回去。 */
-export async function ensureAnswer(q: WrongQuestion): Promise<WrongQuestion> {
+/** 錯題沒有答案時，請 Claude 解題並存回去。 */
+export async function ensureAnswer(
+  q: WrongQuestion,
+  image?: { base64: string; mediaType: ImageMediaType },
+): Promise<WrongQuestion> {
   if (hasAnswer(q)) return q;
-  const image = await readImage(q);
-  const sol = await solveQuestion({ questionText: q.questionText, options: q.options, image });
-  const updated: WrongQuestion = { ...q, ...sol };
+  const img = image ?? (await readImage(q));
+  const sol = await solveQuestion({ questionText: q.questionText, options: q.options, image: img });
+  // 解題要花一點時間，期間這題可能被修改或已經有答案了，存檔前重新讀一次
+  const latest = (await getQuestion(q.id)) ?? q;
+  if (hasAnswer(latest)) return latest;
+  const updated: WrongQuestion = { ...latest, ...sol };
   await saveQuestion(updated);
   return updated;
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { WrongQuestion } from "@/lib/types";
+import { hasAnswer, isChoiceCorrect, normalizeAnswer, withReview } from "@/lib/review-logic";
 
 export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
@@ -41,6 +42,20 @@ export function AnswerForm({
   async function submit() {
     setBusy(true);
     setError("");
+
+    // 已經有標準答案、而且可以直接比對時（選擇題、或填的答案和標準答案一字不差），
+    // 先在手機上立刻顯示結果，紀錄在背景存到伺服器
+    let instant: boolean | null = null;
+    if (hasAnswer(q)) {
+      if (q.options.length) instant = isChoiceCorrect(q, selected);
+      else if (normalizeAnswer(text) === normalizeAnswer(q.answerText ?? "")) instant = true;
+    }
+    if (instant !== null) {
+      const local = withReview(q, instant);
+      setResult({ correct: instant, feedback: "", question: local });
+      onGraded?.(local);
+    }
+
     try {
       const res = await fetch(`/api/questions/${q.id}/answer`, {
         method: "POST",
@@ -52,7 +67,8 @@ export function AnswerForm({
       setResult(data);
       onGraded?.(data.question);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "批改失敗");
+      const msg = e instanceof Error ? e.message : "批改失敗";
+      setError(instant !== null ? `作答紀錄沒有存到（${msg}），請稍後再試一次` : msg);
     } finally {
       setBusy(false);
     }

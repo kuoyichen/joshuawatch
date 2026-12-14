@@ -1,56 +1,49 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, Suspense } from "react";
+import { useCallback, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import type { WrongQuestion } from "@/lib/types";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
 import { AnswerForm } from "@/components/AnswerForm";
+import { useQuestions, upsertCachedQuestion } from "@/lib/question-cache";
+import { pickForReview } from "@/lib/review-logic";
 import { isDue, stageOf, STAGE_LABELS, STAGE_TIPS, TOTAL_STAGES } from "@/lib/schedule";
 
 function Review() {
   const params = useSearchParams();
   const subject = params.get("subject") ?? "";
   const mode = params.get("mode") === "all" ? "all" : "due";
-  const [q, setQ] = useState<WrongQuestion | null>(null);
-  const [remaining, setRemaining] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const { questions: all, error } = useQuestions();
+  // 目前這題（挑題當下的內容，作答後不會跟著變）；undefined 表示還沒挑，null 表示沒有題目
+  const [q, setQ] = useState<WrongQuestion | null | undefined>(undefined);
+  const [round, setRound] = useState(0);
   const [showPhoto, setShowPhoto] = useState(false);
-  const [done, setDone] = useState(0);
-  const [error, setError] = useState("");
 
-  const fetchNext = useCallback(
-    async (exclude?: string) => {
-      const sp = new URLSearchParams();
-      if (subject) sp.set("subject", subject);
-      if (exclude) sp.set("exclude", exclude);
-      if (mode === "all") sp.set("mode", "all");
-      const res = await fetch(`/api/review/next?${sp}`);
-      if (!res.ok) throw new Error("讀取失敗");
-      return (await res.json()) as { question: WrongQuestion | null; due: number };
-    },
+  // 題目清單在前端，挑下一題不需要再等伺服器
+  const pick = useCallback(
+    (list: WrongQuestion[], exclude?: string) =>
+      pickForReview(list, { subject: subject || undefined, excludeId: exclude, mode }),
     [subject, mode],
   );
 
-  const apply = useCallback((p: Promise<{ question: WrongQuestion | null; due: number }>) => {
-    return p
-      .then((data) => {
-        setQ(data.question);
-        setRemaining(data.due);
-        setShowPhoto(false);
-        setError("");
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "讀取失敗"))
-      .finally(() => setLoading(false));
-  }, []);
+  // 拿到題目清單時挑第一題；之後清單在背景更新不會換題，
+  // 只有在原本沒有題目（例如快取是空的）時才補挑
+  const [seenAll, setSeenAll] = useState(all);
+  if (all !== seenAll) {
+    setSeenAll(all);
+    if (all && (q === undefined || q === null)) setQ(pick(all));
+  }
 
-  useEffect(() => {
-    apply(fetchNext());
-  }, [apply, fetchNext]);
+  const remaining = (all ?? []).filter((x) => (!subject || x.subject === subject) && isDue(x)).length;
+  const loading = q === undefined;
 
   function loadNext(exclude?: string) {
-    setLoading(true);
-    apply(fetchNext(exclude));
+    if (!all) return;
+    setShowPhoto(false);
+    setQ(pick(all, exclude));
+    setRound((r) => r + 1);
+    window.scrollTo({ top: 0 });
   }
 
   return (
@@ -89,7 +82,7 @@ function Review() {
       )}
 
       {q && (
-        <article className={`space-y-5 pt-2 ${loading ? "opacity-50" : ""}`}>
+        <article className="space-y-5 pt-2">
           <Tags q={q} />
           {isDue(q) && stageOf(q) < TOTAL_STAGES && (
             <div className="border-l-2 border-slate-900 pl-3 py-0.5 text-sm">
@@ -118,13 +111,12 @@ function Review() {
             記錄於 {formatDateTime(q.createdAt)}・已複習 {q.reviewCount} 次，答對 {q.correctCount} 次
           </p>
           <AnswerForm
-            key={`${q.id}-${q.reviewCount}`}
+            key={`${q.id}-${round}`}
             q={q}
-            onGraded={() => setDone((d) => d + 1)}
+            onGraded={upsertCachedQuestion}
             onNext={() => loadNext(q.id)}
           />
           <button
-            disabled={loading}
             onClick={() => loadNext(q.id)}
             className="w-full text-sm text-slate-500"
           >
