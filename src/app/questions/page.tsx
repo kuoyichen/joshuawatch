@@ -39,7 +39,7 @@ export default function QuestionsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">錯題本</h1>
+      <h1 className="text-xl font-semibold">錯題本</h1>
 
       <div className="flex flex-wrap gap-2 text-sm">
         <select value={subject} onChange={(e) => setSubject(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 bg-white">
@@ -60,24 +60,24 @@ export default function QuestionsPage() {
         </label>
       </div>
 
-      {error && <p className="text-red-600">{error}</p>}
+      {error && <p className="text-rose-600">{error}</p>}
       {all === null && !error && <p className="text-slate-500">載入中…</p>}
       {all?.length === 0 && (
         <p className="text-slate-500">
-          還沒有錯題。<Link href="/add" className="text-blue-600 underline">拍照新增第一題</Link>
+          還沒有錯題。<Link href="/add" className="text-slate-900 underline">拍照新增第一題</Link>
         </p>
       )}
 
       {[...groups.entries()].map(([s, topics]) => (
         <section key={s} className="space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">{s}</h2>
-            <Link href={`/review?subject=${encodeURIComponent(s)}`} className="text-sm text-blue-600">
+            <h2 className="font-medium">{s}</h2>
+            <Link href={`/review?subject=${encodeURIComponent(s)}`} className="text-sm text-slate-900">
               複習這科 →
             </Link>
           </div>
           {[...topics.entries()].map(([t, qs]) => (
-            <div key={t} className="rounded-xl bg-white border border-slate-200">
+            <div key={t} className="border-t border-slate-100">
               <h3 className="px-4 pt-3 text-sm font-medium text-slate-600">
                 {t}（{qs.length}）
               </h3>

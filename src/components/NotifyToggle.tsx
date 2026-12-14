@@ -94,25 +94,25 @@ export function NotifyToggle() {
   }
 
   return (
-    <section className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2">
+    <section className="space-y-2 py-1">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="font-semibold">🔔 複習提醒</h2>
+          <h2 className="text-sm text-slate-900">複習提醒</h2>
           <p className="text-xs text-slate-500">每天傍晚 6 點，有到期的錯題就會通知你</p>
         </div>
         {state === "off" && (
-          <button onClick={enable} disabled={busy} className="shrink-0 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">
+          <button onClick={enable} disabled={busy} className="shrink-0 px-3 py-1.5 rounded-lg border border-slate-200 text-sm">
             {busy ? "設定中…" : "開啟通知"}
           </button>
         )}
         {state === "on" && (
-          <span className="shrink-0 px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-sm">已開啟</span>
+          <span className="shrink-0 text-sm text-emerald-600">已開啟</span>
         )}
       </div>
       {state === "on" && (
-        <div className="flex gap-3 text-sm">
-          <button onClick={test} disabled={busy} className="text-blue-600 underline">傳送測試通知</button>
-          <button onClick={disable} disabled={busy} className="text-slate-500 underline">關閉通知</button>
+        <div className="flex gap-4 text-xs">
+          <button onClick={test} disabled={busy} className="text-slate-500 underline underline-offset-4">傳送測試通知</button>
+          <button onClick={disable} disabled={busy} className="text-slate-400 underline underline-offset-4">關閉通知</button>
         </div>
       )}
       {state === "denied" && (

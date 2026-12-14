@@ -179,7 +179,7 @@ export default function AddPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">拍照新增錯題</h1>
+      <h1 className="text-xl font-semibold">拍照新增錯題</h1>
 
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
       <input ref={galleryRef} type="file" accept="image/*" hidden onChange={onFile} />
@@ -187,24 +187,24 @@ export default function AddPage() {
       <div className="grid grid-cols-2 gap-3">
         <button
           onClick={() => cameraRef.current?.click()}
-          className="py-4 rounded-2xl bg-blue-600 text-white text-lg font-semibold"
+          className="py-3.5 rounded-xl bg-slate-900 text-white font-medium"
         >
-          📷 {src ? "換一張拍照" : "拍照"}
+          {src ? "換一張拍照" : "拍照"}
         </button>
         <button
           onClick={() => galleryRef.current?.click()}
-          className="py-4 rounded-2xl bg-white border border-slate-300 text-lg"
+          className="py-3.5 rounded-xl bg-white border border-slate-300 text-lg"
         >
-          🖼️ 從相簿選
+          從相簿選
         </button>
       </div>
 
       {src && (
         <>
           <ol className="text-sm text-slate-600 list-decimal pl-5 space-y-0.5">
-            <li>拖曳框線框住<b>一題</b>（題目加選項），按「➕ 加入這題」。</li>
+            <li>拖曳框線框住<b>一題</b>（題目加選項），按「加入這題」。</li>
             <li>在照片其他地方拖曳，框下一題，重複加入。</li>
-            <li>全部框好後按「✅ 儲存全部」，每題會分別辨識。</li>
+            <li>全部框好後按「儲存全部」，每題會分別辨識。</li>
           </ol>
 
           <div className="rounded-xl overflow-hidden border border-slate-300 bg-slate-200 touch-none">
@@ -222,7 +222,7 @@ export default function AddPage() {
                 {onPhoto.map((it) => (
                   <div
                     key={it.key}
-                    className={`absolute pointer-events-none border-2 ${it.status === "error" ? "border-rose-500 bg-rose-500/10" : "border-emerald-500 bg-emerald-500/15"}`}
+                    className={`absolute pointer-events-none border ${it.status === "error" ? "border-rose-500 bg-rose-500/10" : "border-emerald-500 bg-emerald-500/15"}`}
                     style={{
                       left: `${it.pct.x}%`,
                       top: `${it.pct.y}%`,
@@ -230,7 +230,7 @@ export default function AddPage() {
                       height: `${it.pct.height}%`,
                     }}
                   >
-                    <span className="absolute -top-0 -left-0 bg-emerald-600 text-white text-xs font-bold px-1.5 py-0.5 rounded-br">
+                    <span className="absolute -top-0 -left-0 bg-slate-900 text-white text-xs font-bold px-1.5 py-0.5 rounded-br">
                       {it.no}
                     </span>
                   </div>
@@ -242,9 +242,9 @@ export default function AddPage() {
           <button
             onClick={addSelection}
             disabled={!hasCurrent || busy}
-            className="w-full py-3 rounded-2xl bg-white border-2 border-emerald-600 text-emerald-700 text-lg font-semibold disabled:opacity-40"
+            className="w-full py-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-medium disabled:opacity-40"
           >
-            ➕ 加入這題（第 {items.length + 1} 題）
+            加入這題（第 {items.length + 1} 題）
           </button>
 
           {numbered.some((it) => it.status !== "done") && (
@@ -269,8 +269,7 @@ export default function AddPage() {
                         className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-700 text-white text-xs"
                         aria-label="移除"
                       >
-                        ✕
-                      </button>
+                                              </button>
                     )}
                   </li>
                 ))}
@@ -301,14 +300,14 @@ export default function AddPage() {
           <button
             onClick={saveAll}
             disabled={busy || toSave === 0}
-            className="w-full py-4 rounded-2xl bg-emerald-600 text-white text-lg font-semibold disabled:opacity-50"
+            className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium disabled:opacity-50"
           >
-            {busy ? "辨識中，請稍候…" : `✅ 儲存全部（${toSave} 題）`}
+            {busy ? "辨識中，請稍候…" : `儲存全部（${toSave} 題）`}
           </button>
         </>
       )}
 
-      {error && <p className="text-red-600">{error}</p>}
+      {error && <p className="text-rose-600">{error}</p>}
 
       {done.length > 0 && (
         <section className="space-y-3">
@@ -317,7 +316,7 @@ export default function AddPage() {
             <Link
               key={it.key}
               href={`/questions/${it.question!.id}`}
-              className="block rounded-xl bg-white border border-slate-200 p-4 space-y-2"
+              className="block border-b border-slate-100 py-4 space-y-2"
             >
               <Tags q={it.question!} />
               <QuestionBody q={it.question!} showImage={false} />

@@ -70,7 +70,7 @@ export function AnswerForm({
           <ul className="space-y-2">
             {q.options.map((o, i) => {
               const picked = selected.includes(i);
-              let style = picked ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-slate-50";
+              let style = picked ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-slate-50";
               if (result) {
                 if (correctSet.has(i)) style = "border-emerald-500 bg-emerald-50";
                 else if (picked) style = "border-rose-400 bg-rose-50";
@@ -82,16 +82,16 @@ export function AnswerForm({
                     type="button"
                     onClick={() => toggle(i)}
                     disabled={!!result || busy}
-                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl border-2 ${style}`}
+                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl border ${style}`}
                   >
                     <span
-                      className={`mt-0.5 shrink-0 w-5 h-5 border-2 flex items-center justify-center text-xs ${multi ? "rounded" : "rounded-full"} ${picked ? "bg-blue-600 border-blue-600 text-white" : "border-slate-400"}`}
+                      className={`mt-0.5 shrink-0 w-5 h-5 border flex items-center justify-center text-xs ${multi ? "rounded" : "rounded-full"} ${picked ? "bg-slate-900 border-blue-600 text-white" : "border-slate-400"}`}
                     >
-                      {picked ? "✓" : ""}
+                      {picked ? "" : ""}
                     </span>
                     <span className="flex-1">{o}</span>
-                    {result && correctSet.has(i) && <span className="text-emerald-600">✔</span>}
-                    {result && picked && !correctSet.has(i) && <span className="text-rose-500">✘</span>}
+                    {result && correctSet.has(i) && <span className="text-emerald-600"></span>}
+                    {result && picked && !correctSet.has(i) && <span className="text-rose-500"></span>}
                   </button>
                 </li>
               );
@@ -107,27 +107,27 @@ export function AnswerForm({
             disabled={!!result || busy}
             rows={2}
             placeholder="在這裡輸入答案"
-            className="mt-1 w-full rounded-xl border-2 border-slate-200 px-3 py-2 text-base bg-white"
+            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-base bg-white"
           />
         </label>
       )}
 
-      {error && <p className="text-red-600 text-sm">{error}</p>}
+      {error && <p className="text-rose-600 text-sm">{error}</p>}
 
       {!result ? (
         <button
           onClick={submit}
           disabled={!canSubmit || busy}
-          className="w-full py-4 rounded-2xl bg-blue-600 text-white text-lg font-semibold disabled:opacity-50"
+          className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium disabled:opacity-50"
         >
           {busy ? "批改中…" : "提交答案"}
         </button>
       ) : (
         <div className="space-y-3">
           <div
-            className={`rounded-xl p-4 text-center text-xl font-bold ${result.correct ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}
+            className={`rounded-xl p-4 text-center text-xl font-bold ${result.correct ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
           >
-            {result.correct ? "✅ 答對了！" : "❌ 答錯了"}
+            {result.correct ? "答對了！" : "答錯了"}
           </div>
           {result.feedback && <p className="text-sm text-slate-600">{result.feedback}</p>}
           {graded?.answerText && (
@@ -138,11 +138,11 @@ export function AnswerForm({
           )}
           {graded?.explanation && (
             <div className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed whitespace-pre-wrap">
-              <p className="font-semibold mb-1">📖 解析</p>
+              <p className="font-semibold mb-1">解析</p>
               {graded.explanation}
             </div>
           )}
-          <button onClick={onNext} className="w-full py-4 rounded-2xl bg-blue-600 text-white text-lg font-semibold">
+          <button onClick={onNext} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium">
             下一題 →
           </button>
           <Link href={`/questions/${q.id}`} className="block text-center text-xs text-slate-400 underline">
