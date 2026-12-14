@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuestions } from "@/lib/question-cache";
 import { isDue, STAGE_LABELS, STAGE_TIPS } from "@/lib/schedule";
 import { NotifyToggle } from "@/components/NotifyToggle";
+import { useProjects } from "@/lib/project-cache";
 
 export default function Home() {
   const { questions, error } = useQuestions();
@@ -11,6 +12,12 @@ export default function Home() {
   const due = questions?.filter((q) => isDue(q)) ?? [];
   const mastered = questions?.filter((q) => q.mastered).length ?? 0;
   const dueBySubject = new Map<string, number>();
+  const projects = useProjects() ?? [];
+  const byProject = projects.map((p) => ({
+    p,
+    total: questions?.filter((q) => q.projectId === p.id).length ?? 0,
+    due: due.filter((q) => q.projectId === p.id).length,
+  }));
   for (const q of due) dueBySubject.set(q.subject, (dueBySubject.get(q.subject) ?? 0) + 1);
 
   return (
@@ -35,6 +42,27 @@ export default function Home() {
           拍照新增錯題
         </Link>
       </section>
+
+      {byProject.length > 0 && (
+        <section>
+          <div className="flex items-baseline justify-between mb-2">
+            <h2 className="text-xs text-slate-400">我的專案</h2>
+            <Link href="/questions" className="text-xs text-slate-400">管理 ›</Link>
+          </div>
+          <ul className="divide-y divide-slate-100 border-y border-slate-100">
+            {byProject.map(({ p, total, due: n }) => (
+              <li key={p.id}>
+                <Link href={`/review?project=${p.id}${n ? "" : "&mode=all"}`} className="flex justify-between py-3 text-sm">
+                  <span>{p.name}</span>
+                  <span className="text-slate-400">
+                    {n ? `今天 ${n} 題` : `共 ${total} 題`} ›
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {dueBySubject.size > 1 && (
         <section>

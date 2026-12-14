@@ -7,12 +7,15 @@ import type { WrongQuestion } from "@/lib/types";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
 import { AnswerForm } from "@/components/AnswerForm";
 import { useQuestions, upsertCachedQuestion } from "@/lib/question-cache";
-import { pickForReview } from "@/lib/review-logic";
+import { inProject, pickForReview } from "@/lib/review-logic";
+import { useProjects } from "@/lib/project-cache";
 import { isDue, stageOf, STAGE_LABELS, STAGE_TIPS, TOTAL_STAGES } from "@/lib/schedule";
 
 function Review() {
   const params = useSearchParams();
   const subject = params.get("subject") ?? "";
+  const project = params.get("project") ?? "";
+  const projectName = useProjects()?.find((p) => p.id === project)?.name ?? (project === "none" ? "未分類" : "");
   const mode = params.get("mode") === "all" ? "all" : "due";
   const { questions: all, error } = useQuestions();
   // 目前這題（挑題當下的內容，作答後不會跟著變）；undefined 表示還沒挑，null 表示沒有題目
@@ -23,8 +26,8 @@ function Review() {
   // 題目清單在前端，挑下一題不需要再等伺服器
   const pick = useCallback(
     (list: WrongQuestion[], exclude?: string) =>
-      pickForReview(list, { subject: subject || undefined, excludeId: exclude, mode }),
-    [subject, mode],
+      pickForReview(list, { subject: subject || undefined, project: project || undefined, excludeId: exclude, mode }),
+    [subject, project, mode],
   );
 
   // 拿到題目清單時挑第一題；之後清單在背景更新不會換題，
@@ -35,7 +38,7 @@ function Review() {
     if (all && (q === undefined || q === null)) setQ(pick(all));
   }
 
-  const remaining = (all ?? []).filter((x) => (!subject || x.subject === subject) && isDue(x)).length;
+  const remaining = (all ?? []).filter((x) => (!subject || x.subject === subject) && inProject(x, project) && isDue(x)).length;
   const loading = q === undefined;
 
   function loadNext(exclude?: string) {
@@ -51,6 +54,7 @@ function Review() {
       <div className="flex items-baseline justify-between">
         <h1 className="text-xl font-semibold">
           {mode === "all" ? "自由練習" : "今日複習"}
+          {projectName && `・${projectName}`}
           {subject && `・${subject}`}
         </h1>
         <span className="text-sm text-slate-500">
@@ -67,7 +71,7 @@ function Review() {
           <div className="flex flex-wrap justify-center gap-2">
             {mode !== "all" && (
               <Link
-                href={`/review?mode=all${subject ? `&subject=${encodeURIComponent(subject)}` : ""}`}
+                href={`/review?mode=all${subject ? `&subject=${encodeURIComponent(subject)}` : ""}${project ? `&project=${project}` : ""}`}
                 className="inline-block px-4 py-2 rounded-xl border border-slate-300"
               >
                 想多練：自由練習

@@ -6,6 +6,7 @@ import type { WrongQuestion } from "@/lib/types";
 import { useCachedQuestion, removeCachedQuestion, upsertCachedQuestion } from "@/lib/question-cache";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
 import { isMulti } from "@/components/AnswerForm";
+import { useProjects } from "@/lib/project-cache";
 import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
 
 const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
@@ -29,6 +30,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
     correctOptions: [] as number[],
     multipleAnswers: false,
   });
+  const projects = useProjects();
   const [solving, setSolving] = useState(false);
   const [error, setError] = useState("");
 
@@ -107,6 +109,21 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
             <p className="text-sm text-slate-600">相關觀念：{q.keyConcepts.join("、")}</p>
           )}
           {q.note && <p className="text-sm text-slate-600">備註：{q.note}</p>}
+          <label className="flex items-center justify-between gap-3 border-y border-slate-100 py-2.5 text-sm">
+            <span className="text-slate-500">專案</span>
+            <select
+              value={q.projectId ?? ""}
+              onChange={(e) => patch({ projectId: e.target.value || null })}
+              className="bg-transparent text-right text-slate-900"
+            >
+              <option value="">未分類</option>
+              {projects?.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
           {q.answerText || q.correctOptions?.length ? (
             <details className="rounded-xl bg-slate-50 p-3 text-sm">
               <summary className="cursor-pointer font-semibold">查看正確答案與解析</summary>
