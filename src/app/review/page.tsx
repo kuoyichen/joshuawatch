@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import type { WrongQuestion } from "@/lib/types";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
+import { AnswerForm } from "@/components/AnswerForm";
 
 function Review() {
   const params = useSearchParams();
@@ -49,18 +50,6 @@ function Review() {
     apply(fetchNext(exclude));
   }
 
-  async function answer(result: "correct" | "wrong") {
-    if (!q) return;
-    setLoading(true);
-    await fetch(`/api/questions/${q.id}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ result }),
-    });
-    setDone((d) => d + 1);
-    loadNext(q.id);
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex items-baseline justify-between">
@@ -85,7 +74,7 @@ function Review() {
       {q && (
         <article className={`rounded-2xl bg-white border border-slate-200 p-5 space-y-4 ${loading ? "opacity-50" : ""}`}>
           <Tags q={q} />
-          <QuestionBody q={q} showImage={showPhoto} />
+          <QuestionBody q={q} showImage={showPhoto} showOptions={false} />
           {!showPhoto && (
             <button onClick={() => setShowPhoto(true)} className="text-sm text-blue-600 underline">
               查看原始照片
@@ -105,28 +94,18 @@ function Review() {
           <p className="text-xs text-slate-400">
             記錄於 {formatDateTime(q.createdAt)}・已複習 {q.reviewCount} 次，答對 {q.correctCount} 次
           </p>
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <button
-              disabled={loading}
-              onClick={() => answer("wrong")}
-              className="py-4 rounded-2xl bg-rose-100 text-rose-700 text-lg font-semibold"
-            >
-              😣 還不會
-            </button>
-            <button
-              disabled={loading}
-              onClick={() => answer("correct")}
-              className="py-4 rounded-2xl bg-emerald-600 text-white text-lg font-semibold"
-            >
-              😀 答對了
-            </button>
-          </div>
+          <AnswerForm
+            key={`${q.id}-${q.reviewCount}`}
+            q={q}
+            onGraded={() => setDone((d) => d + 1)}
+            onNext={() => loadNext(q.id)}
+          />
           <button
             disabled={loading}
             onClick={() => loadNext(q.id)}
             className="w-full text-sm text-slate-500"
           >
-            跳過這題 →
+            跳過這題
           </button>
         </article>
       )}

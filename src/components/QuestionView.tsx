@@ -24,11 +24,19 @@ export function Tags({ q }: { q: WrongQuestion }) {
   );
 }
 
-export function QuestionBody({ q, showImage = true }: { q: WrongQuestion; showImage?: boolean }) {
+export function QuestionBody({
+  q,
+  showImage = true,
+  showOptions = true,
+}: {
+  q: WrongQuestion;
+  showImage?: boolean;
+  showOptions?: boolean;
+}) {
   return (
     <div className="space-y-3">
       <p className="whitespace-pre-wrap leading-relaxed text-[17px]">{q.questionText}</p>
-      {q.options.length > 0 && (
+      {showOptions && q.options.length > 0 && (
         <ul className="space-y-1">
           {q.options.map((o, i) => (
             <li key={i} className="px-3 py-2 rounded-lg bg-slate-100">

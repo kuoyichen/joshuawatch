@@ -2,6 +2,19 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 
+const MODEL = "claude-sonnet-5-5";
+
+const AnswerFields = {
+  multipleAnswers: z.boolean().describe("選擇題是否為多選題（可能有一個以上正確選項）；非選擇題為 false"),
+  correctOptions: z
+    .array(z.number().int())
+    .describe("選擇題正確選項在 options 陣列中的索引（從 0 開始）；非選擇題為空陣列"),
+  answerText: z
+    .string()
+    .describe("標準答案的文字。選擇題寫出正確選項（例如：(1)(4)）；非選擇題寫出最終答案，簡潔明確"),
+  explanation: z.string().describe("簡要解題過程與解析，繁體中文，3～8 句"),
+};
+
 const RecognitionSchema = z.object({
   subject: z
     .string()
@@ -9,7 +22,7 @@ const RecognitionSchema = z.object({
   topic: z.string().describe("單元或主題，盡量具體，例如：分數的加減、一元二次方程式、現在完成式"),
   questionType: z
     .enum(["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"])
-    .describe("題型"),
+    .describe("題型（單選與多選都算選擇題）"),
   questionText: z
     .string()
     .describe(
@@ -17,27 +30,47 @@ const RecognitionSchema = z.object({
     ),
   options: z.array(z.string()).describe("選擇題的選項，依序列出，例如 ['(A) 3', '(B) 5']；沒有選項則為空陣列"),
   keyConcepts: z.array(z.string()).describe("解這題需要的 1～4 個關鍵觀念，繁體中文"),
+  ...AnswerFields,
 });
 
 export type Recognition = z.infer<typeof RecognitionSchema>;
 
+const SolutionSchema = z.object(AnswerFields);
+export type Solution = z.infer<typeof SolutionSchema>;
+
 const SYSTEM_PROMPT = `你是協助學生整理錯題本的助手。使用者會給你一張從考卷上框選下來的題目照片。
-請完整、逐字地辨識題目內容，並判斷它的科目、單元與題型。
-- 只辨識題目本身；忽略學生寫的答案、塗改、打勾打叉與老師的紅筆批改。
+請完整、逐字地辨識題目內容，判斷它的科目、單元與題型，並自己把題目解出來，給出正確答案與解析。
+- 題目文字只辨識題目本身；忽略學生寫的答案、塗改、打勾打叉。
+- 學生的作答通常是錯的，不要照抄。老師的紅筆訂正可以當參考，但仍要自己算過確認。
+- 題目若標示「多選題」或有多個正確選項，multipleAnswers 設為 true。
 - 若題目部分模糊或被切掉，盡力推測並在不確定處加上（？）。
 - 分類用繁體中文（台灣用語）。同一科目的名稱請保持一致，例如一律用「數學」而不是「算數」。`;
 
 let client: Anthropic | null = null;
 
-export async function recognizeQuestion(
-  imageBase64: string,
-  mediaType: "image/jpeg" | "image/png" | "image/webp",
-  hint?: { subject?: string; note?: string },
-): Promise<Recognition> {
+function anthropic(): Anthropic {
   // 兩者都有時優先使用 ANTHROPIC_AUTH_TOKEN（Bearer）
   const authToken = process.env.ANTHROPIC_AUTH_TOKEN;
   client ??= authToken ? new Anthropic({ authToken, apiKey: null }) : new Anthropic();
+  return client;
+}
 
+export type ImageMediaType = "image/jpeg" | "image/png" | "image/webp";
+
+function cleanOptions<T extends { correctOptions: number[] }>(r: T, optionCount: number): T {
+  return {
+    ...r,
+    correctOptions: [...new Set(r.correctOptions)]
+      .filter((i) => i >= 0 && i < optionCount)
+      .sort((a, b) => a - b),
+  };
+}
+
+export async function recognizeQuestion(
+  imageBase64: string,
+  mediaType: ImageMediaType,
+  hint?: { subject?: string; note?: string },
+): Promise<Recognition> {
   const hintText = [
     hint?.subject ? `使用者指定的科目：${hint.subject}` : "",
     hint?.note ? `使用者備註：${hint.note}` : "",
@@ -45,33 +78,93 @@ export async function recognizeQuestion(
     .filter(Boolean)
     .join("\n");
 
-  const response = await client.beta.messages.parse({
-    model: "claude-sonnet-5-5",
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
     max_tokens: 16000,
     // 拒答時由伺服器自動改用其他模型重試
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     system: SYSTEM_PROMPT,
-    output_config: {
-      effort: "medium",
-      format: zodOutputFormat(RecognitionSchema),
-    },
+    output_config: { format: zodOutputFormat(RecognitionSchema) },
     messages: [
       {
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
-          { type: "text", text: `請辨識這道錯題並分類。${hintText ? `\n${hintText}` : ""}` },
+          { type: "text", text: `請辨識這道錯題、分類並解題。${hintText ? `\n${hintText}` : ""}` },
         ],
       },
     ],
   });
 
-  if (response.stop_reason === "refusal") {
-    throw new Error("模型拒絕處理這張圖片");
+  if (response.stop_reason === "refusal") throw new Error("模型拒絕處理這張圖片");
+  if (!response.parsed_output) throw new Error("無法解析辨識結果");
+  return cleanOptions(response.parsed_output, response.parsed_output.options.length);
+}
+
+/** 替還沒有答案的舊錯題補上正確答案與解析。 */
+export async function solveQuestion(q: {
+  questionText: string;
+  options: string[];
+  image?: { base64: string; mediaType: ImageMediaType };
+}): Promise<Solution> {
+  const optionsText = q.options.length
+    ? `\n選項（索引從 0 開始）：\n${q.options.map((o, i) => `${i}: ${o}`).join("\n")}`
+    : "\n（非選擇題）";
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (q.image) {
+    content.push({
+      type: "image",
+      source: { type: "base64", media_type: q.image.mediaType, data: q.image.base64 },
+    });
   }
-  if (!response.parsed_output) {
-    throw new Error("無法解析辨識結果");
+  content.push({
+    type: "text",
+    text: `請解出這一題並給出正確答案與解析。照片僅供參考（上面學生的作答通常是錯的）。\n題目：${q.questionText}${optionsText}`,
+  });
+
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: "你是細心的老師，負責替學生的錯題寫出正確答案與解析。請自己完整算過再作答，用繁體中文（台灣用語）。",
+    output_config: { format: zodOutputFormat(SolutionSchema) },
+    messages: [{ role: "user", content }],
+  });
+
+  if (response.stop_reason === "refusal" || !response.parsed_output) {
+    throw new Error("無法取得這題的答案");
   }
+  return cleanOptions(response.parsed_output, q.options.length);
+}
+
+const GradeSchema = z.object({
+  correct: z.boolean().describe("學生的答案是否與標準答案等價"),
+  feedback: z.string().describe("一兩句繁體中文回饋，說明對或錯在哪裡"),
+});
+
+/** 批改非選擇題：判斷學生答案與標準答案是否等價（例如 0.5 與 1/2）。 */
+export async function gradeTextAnswer(q: {
+  questionText: string;
+  answerText: string;
+  studentAnswer: string;
+}): Promise<z.infer<typeof GradeSchema>> {
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system:
+      "你是公正的閱卷老師。判斷學生的答案在數學或意義上是否與標準答案等價。格式不同（例如分數與小數、是否帶單位、同義詞）但意思相同就算對；只要答案不完整或有錯就算錯。",
+    output_config: { effort: "low", format: zodOutputFormat(GradeSchema) },
+    messages: [
+      {
+        role: "user",
+        content: `題目：${q.questionText}\n標準答案：${q.answerText}\n學生答案：${q.studentAnswer}`,
+      },
+    ],
+  });
+  if (!response.parsed_output) throw new Error("無法批改這個答案");
   return response.parsed_output;
 }

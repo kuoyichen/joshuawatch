@@ -20,6 +20,11 @@ export interface WrongQuestion {
   questionText: string; // 完整辨識出的題目
   options: string[]; // 選擇題選項（若有）
   keyConcepts: string[]; // 相關觀念
+  // 正確答案（舊資料可能沒有，第一次作答時再自動解題）
+  multipleAnswers?: boolean; // 是否為多選題
+  correctOptions?: number[]; // 選擇題正確選項的索引（從 0 開始）
+  answerText?: string; // 非選擇題的標準答案
+  explanation?: string; // 解析
   note: string; // 使用者備註
   // 複習紀錄
   reviewCount: number;

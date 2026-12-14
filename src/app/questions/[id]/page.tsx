@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { WrongQuestion } from "@/lib/types";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
+import { isMulti } from "@/components/AnswerForm";
 
 const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
 
@@ -12,7 +13,18 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
   const router = useRouter();
   const [q, setQ] = useState<WrongQuestion | null>(null);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ subject: "", topic: "", questionType: "", questionText: "", note: "" });
+  const [form, setForm] = useState({
+    subject: "",
+    topic: "",
+    questionType: "",
+    questionText: "",
+    note: "",
+    answerText: "",
+    explanation: "",
+    correctOptions: [] as number[],
+    multipleAnswers: false,
+  });
+  const [solving, setSolving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -30,6 +42,10 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
       questionType: q.questionType,
       questionText: q.questionText,
       note: q.note,
+      answerText: q.answerText ?? "",
+      explanation: q.explanation ?? "",
+      correctOptions: q.correctOptions ?? [],
+      multipleAnswers: isMulti(q),
     });
     setEditing(true);
   }
@@ -43,6 +59,16 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
     if (!res.ok) return setError("儲存失敗");
     setQ((await res.json()).question);
     setEditing(false);
+  }
+
+  async function solve() {
+    setSolving(true);
+    setError("");
+    const res = await fetch(`/api/questions/${id}/solve`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    setSolving(false);
+    if (!res.ok) return setError(data.error || "解題失敗");
+    setQ(data.question);
   }
 
   async function remove() {
@@ -69,6 +95,20 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
             <p className="text-sm text-slate-600">💡 相關觀念：{q.keyConcepts.join("、")}</p>
           )}
           {q.note && <p className="text-sm text-slate-600">📝 備註：{q.note}</p>}
+          {q.answerText || q.correctOptions?.length ? (
+            <details className="rounded-xl bg-slate-50 p-3 text-sm">
+              <summary className="cursor-pointer font-semibold">查看正確答案與解析</summary>
+              <p className="mt-2">
+                <span className="font-semibold">正確答案：</span>
+                {q.answerText || q.correctOptions?.map((i) => q.options[i]).join("、")}
+              </p>
+              {q.explanation && <p className="mt-2 whitespace-pre-wrap leading-relaxed">{q.explanation}</p>}
+            </details>
+          ) : (
+            <button onClick={solve} disabled={solving} className="text-sm text-blue-600 underline">
+              {solving ? "解題中…" : "產生正確答案與解析"}
+            </button>
+          )}
           <div className="text-xs text-slate-400 space-y-0.5">
             <p>提交時間：{formatDateTime(q.createdAt)}</p>
             <p>
@@ -110,6 +150,55 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </label>
+          {q.options.length > 0 ? (
+            <fieldset className="block">
+              <legend>正確選項</legend>
+              <label className="flex items-center gap-2 text-xs text-slate-500 my-1">
+                <input
+                  type="checkbox"
+                  checked={form.multipleAnswers}
+                  onChange={(e) => setForm({ ...form, multipleAnswers: e.target.checked })}
+                />
+                多選題
+              </label>
+              {q.options.map((o, i) => (
+                <label key={i} className="flex items-start gap-2 py-1">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={form.correctOptions.includes(i)}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        correctOptions: e.target.checked
+                          ? [...form.correctOptions, i]
+                          : form.correctOptions.filter((x) => x !== i),
+                      })
+                    }
+                  />
+                  {o}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <label className="block">
+              正確答案
+              <input
+                value={form.answerText}
+                onChange={(e) => setForm({ ...form, answerText: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+          )}
+          <label className="block">
+            解析
+            <textarea
+              value={form.explanation}
+              onChange={(e) => setForm({ ...form, explanation: e.target.value })}
+              rows={4}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+          </label>
           <label className="block">
             備註
             <input
@@ -119,7 +208,19 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
             />
           </label>
           <div className="flex gap-2">
-            <button onClick={() => patch(form)} className="flex-1 py-2 rounded-xl bg-blue-600 text-white">
+            <button onClick={() =>
+                patch(
+                  q.options.length
+                    ? {
+                        ...form,
+                        answerText: [...form.correctOptions]
+                          .sort((a, b) => a - b)
+                          .map((i) => q.options[i])
+                          .join("、"),
+                      }
+                    : form,
+                )
+              } className="flex-1 py-2 rounded-xl bg-blue-600 text-white">
               儲存
             </button>
             <button onClick={() => setEditing(false)} className="flex-1 py-2 rounded-xl border border-slate-300">

@@ -24,6 +24,14 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
     else updated[key] = String(body[key] ?? "").trim();
   }
   if (Array.isArray(body.options)) updated.options = body.options.map(String);
+  if (Array.isArray(body.correctOptions)) {
+    updated.correctOptions = [...new Set(body.correctOptions.map(Number))]
+      .filter((i) => Number.isInteger(i) && i >= 0 && i < updated.options.length)
+      .sort((a, b) => a - b);
+  }
+  if (typeof body.multipleAnswers === "boolean") updated.multipleAnswers = body.multipleAnswers;
+  if (typeof body.answerText === "string") updated.answerText = body.answerText.trim();
+  if (typeof body.explanation === "string") updated.explanation = body.explanation.trim();
   await saveQuestion(updated);
   return NextResponse.json({ question: updated });
 }

@@ -63,3 +63,17 @@ export function pickForReview(
   scored.sort((a, b) => b.score - a.score);
   return scored[0].q;
 }
+
+/** 記錄一次作答結果。連續答對 3 次自動標為「已精熟」，答錯則取消精熟。 */
+export function withReview(q: WrongQuestion, correct: boolean): WrongQuestion {
+  const streak = correct ? (q.streak ?? 0) + 1 : 0;
+  return {
+    ...q,
+    reviewCount: q.reviewCount + 1,
+    correctCount: q.correctCount + (correct ? 1 : 0),
+    lastReviewedAt: new Date().toISOString(),
+    lastResult: correct ? "correct" : "wrong",
+    streak,
+    mastered: streak >= 3 ? true : correct ? q.mastered : false,
+  };
+}

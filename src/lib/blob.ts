@@ -1,4 +1,4 @@
-import { put, type BlobAccessType, type PutBlobResult } from "@vercel/blob";
+import { get, put, type BlobAccessType, type PutBlobResult } from "@vercel/blob";
 
 // Blob store 的存取類型需與建立 store 時的設定相同。預設為 private（錯題照片不公開）。
 export const BLOB_ACCESS: BlobAccessType =
@@ -21,5 +21,26 @@ export async function putImage(
     if (!/access on a (public|private) store/i.test(msg)) throw err;
     const other: BlobAccessType = BLOB_ACCESS === "private" ? "public" : "private";
     return { ...(await put(pathname, body, opts(other))), access: other };
+  }
+}
+
+/** 讀取錯題圖片內容（給 Claude 解題用）。 */
+export async function readImage(q: {
+  imageUrl: string;
+  imageAccess?: BlobAccessType;
+}): Promise<{ base64: string; mediaType: "image/jpeg" | "image/png" | "image/webp" } | undefined> {
+  try {
+    const result = await get(q.imageUrl, { access: q.imageAccess ?? BLOB_ACCESS });
+    if (!result) return undefined;
+    const buf = Buffer.from(await new Response(result.stream).arrayBuffer());
+    const type = result.blob.contentType ?? "image/jpeg";
+    const mediaType = (["image/png", "image/webp"].includes(type) ? type : "image/jpeg") as
+      | "image/jpeg"
+      | "image/png"
+      | "image/webp";
+    return { base64: buf.toString("base64"), mediaType };
+  } catch (err) {
+    console.error("讀取圖片失敗", err);
+    return undefined;
   }
 }
