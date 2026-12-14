@@ -2,15 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getQuestion, saveQuestion, withReview } from "@/lib/store";
 import { ensureAnswer } from "@/lib/ensure-answer";
 import { gradeTextAnswer } from "@/lib/recognize";
+import { isChoiceCorrect, normalizeAnswer as normalize } from "@/lib/review-logic";
 
 export const maxDuration = 120;
-
-const normalize = (s: string) =>
-  s
-    .normalize("NFKC")
-    .replace(/\s+/g, "")
-    .replace(/[。．.，,]$/, "")
-    .toLowerCase();
 
 /**
  * 提交作答並批改：
@@ -33,9 +27,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/questions/[
       if (!Array.isArray(body.selected) || body.selected.length === 0) {
         return NextResponse.json({ error: "請至少選一個選項" }, { status: 400 });
       }
-      const picked = [...new Set(body.selected.map(Number))].sort((a, b) => a - b);
-      const answer = q.correctOptions ?? [];
-      correct = picked.length === answer.length && picked.every((v, i) => v === answer[i]);
+      correct = isChoiceCorrect(q, body.selected.map(Number));
     } else {
       const text = String(body.text ?? "").trim();
       if (!text) return NextResponse.json({ error: "請填寫答案" }, { status: 400 });

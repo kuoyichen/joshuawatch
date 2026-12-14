@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { recognizeQuestion } from "@/lib/recognize";
 import { listQuestions, saveQuestion } from "@/lib/store";
 import { putImage } from "@/lib/blob";
+import { ensureAnswer } from "@/lib/ensure-answer";
 import type { WrongQuestion } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -44,10 +45,11 @@ export async function POST(req: NextRequest) {
   const createdAt = new Date().toISOString();
   const ext = mediaType === "image/png" ? "png" : mediaType === "image/webp" ? "webp" : "jpg";
 
+  const base64 = bytes.toString("base64");
   try {
     const [blob, rec] = await Promise.all([
       putImage(`wrong-questions/${createdAt.slice(0, 10)}/${id}.${ext}`, bytes, mediaType),
-      recognizeQuestion(bytes.toString("base64"), mediaType, { subject: subjectHint, note }),
+      recognizeQuestion(base64, mediaType, { subject: subjectHint, note }),
     ]);
 
     const q: WrongQuestion = {
@@ -63,9 +65,6 @@ export async function POST(req: NextRequest) {
       options: rec.options,
       keyConcepts: rec.keyConcepts,
       multipleAnswers: rec.multipleAnswers,
-      correctOptions: rec.correctOptions,
-      answerText: rec.answerText,
-      explanation: rec.explanation,
       note,
       reviewCount: 0,
       correctCount: 0,
@@ -76,6 +75,8 @@ export async function POST(req: NextRequest) {
       nextReviewAt: createdAt, // 第 0 天：當天訂正
     };
     await saveQuestion(q);
+    // 先回傳辨識結果，解題在背景進行；若背景沒完成，第一次作答時會再補解
+    after(() => ensureAnswer(q, { base64, mediaType }).catch((err) => console.error("背景解題失敗", err)));
     return NextResponse.json({ question: q }, { status: 201 });
   } catch (err) {
     console.error("建立錯題失敗", err);
