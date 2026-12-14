@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { WrongQuestion } from "@/lib/types";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
 import { isMulti } from "@/components/AnswerForm";
+import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
 
 const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
 
@@ -111,6 +112,17 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
           )}
           <div className="text-xs text-slate-400 space-y-0.5">
             <p>提交時間：{formatDateTime(q.createdAt)}</p>
+            <p>
+              複習進度：
+              {STAGE_LABELS.map((l, i) => (
+                <span key={l} className={i < stageOf(q) ? "text-emerald-600" : ""}>
+                  {i < stageOf(q) ? "●" : "○"}
+                </span>
+              ))}
+              {stageOf(q) >= TOTAL_STAGES
+                ? "　已完成全部複習"
+                : `　下次：${STAGE_LABELS[stageOf(q)]}（${formatDateTime(new Date(nextReviewAt(q)!).toISOString()).slice(0, 10)}）`}
+            </p>
             <p>
               已複習 {q.reviewCount} 次・答對 {q.correctCount} 次
               {q.lastReviewedAt && `・上次複習 ${formatDateTime(q.lastReviewedAt)}`}

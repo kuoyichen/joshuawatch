@@ -32,5 +32,7 @@ export interface WrongQuestion {
   lastReviewedAt: string | null;
   lastResult: "correct" | "wrong" | null;
   streak?: number; // 連續答對次數
+  stage?: number; // 已完成的複習階段數（0～4，對應第 0、1、3、7 天）
+  nextReviewAt?: string | null; // 下次該複習的時間；null 表示已完成全部階段
   mastered: boolean;
 }

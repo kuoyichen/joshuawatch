@@ -72,6 +72,8 @@ export async function POST(req: NextRequest) {
       lastReviewedAt: null,
       lastResult: null,
       mastered: false,
+      stage: 0,
+      nextReviewAt: createdAt, // 第 0 天：當天訂正
     };
     await saveQuestion(q);
     return NextResponse.json({ question: q }, { status: 201 });
