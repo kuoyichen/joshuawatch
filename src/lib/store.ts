@@ -1,5 +1,6 @@
 import { redis } from "./redis";
 import type { WrongQuestion } from "./types";
+import { advanceSchedule, isDue, nextReviewAt } from "./schedule";
 
 const INDEX_KEY = "wq:index"; // sorted set，score = 建立時間
 const itemKey = (id: string) => `wq:item:${id}`;
@@ -31,17 +32,17 @@ export async function deleteQuestion(id: string): Promise<void> {
 
 /**
  * 挑選下一題複習：
- * 未精熟的題目優先；從沒複習過的最優先，其次是上次答錯、
- * 再來是最久沒複習的。加入一點隨機性避免每次都同一題。
+ * 預設只出「今天該複習」的題目（依 0／1／3／7 天排程），越早到期越優先、答錯的優先。
+ * mode = "all" 時從所有未精熟的題目中挑（自由練習）。
  */
 export function pickForReview(
   all: WrongQuestion[],
-  opts: { subject?: string; excludeId?: string; includeMastered?: boolean } = {},
+  opts: { subject?: string; excludeId?: string; mode?: "due" | "all" } = {},
 ): WrongQuestion | null {
   let pool = all.filter(
     (q) =>
       (!opts.subject || q.subject === opts.subject) &&
-      (opts.includeMastered || !q.mastered),
+      (opts.mode === "all" ? !q.mastered : isDue(q)),
   );
   if (pool.length > 1 && opts.excludeId) {
     pool = pool.filter((q) => q.id !== opts.excludeId);
@@ -51,29 +52,29 @@ export function pickForReview(
   const now = Date.now();
   const scored = pool.map((q) => {
     let score = 0;
-    if (q.reviewCount === 0) score += 1000;
-    if (q.lastResult === "wrong") score += 500;
-    const last = q.lastReviewedAt ? Date.parse(q.lastReviewedAt) : Date.parse(q.createdAt);
-    score += Math.min((now - last) / 3_600_000, 24 * 30); // 每過一小時 +1，上限 30 天
+    const due = nextReviewAt(q);
+    if (due !== null) score += Math.min((now - due) / 3_600_000, 24 * 30); // 逾期越久越優先
+    if (q.lastResult === "wrong") score += 100;
     const accuracy = q.reviewCount ? q.correctCount / q.reviewCount : 0;
-    score += (1 - accuracy) * 100;
-    score += Math.random() * 50;
+    score += (1 - accuracy) * 50;
+    score += Math.random() * 20;
     return { q, score };
   });
   scored.sort((a, b) => b.score - a.score);
   return scored[0].q;
 }
 
-/** 記錄一次作答結果。連續答對 3 次自動標為「已精熟」，答錯則取消精熟。 */
+/** 記錄一次作答結果，並依 0／1／3／7 天排程推進。完成第 7 天的複習即「已精熟」。 */
 export function withReview(q: WrongQuestion, correct: boolean): WrongQuestion {
   const streak = correct ? (q.streak ?? 0) + 1 : 0;
+  const scheduled = advanceSchedule(q, correct);
   return {
-    ...q,
+    ...scheduled,
     reviewCount: q.reviewCount + 1,
     correctCount: q.correctCount + (correct ? 1 : 0),
     lastReviewedAt: new Date().toISOString(),
     lastResult: correct ? "correct" : "wrong",
     streak,
-    mastered: streak >= 3 ? true : correct ? q.mastered : false,
+    mastered: scheduled.mastered,
   };
 }
