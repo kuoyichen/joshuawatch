@@ -15,6 +15,8 @@ self.addEventListener("push", (event) => {
       icon: "/icon-192.png",
       badge: "/icon-192.png",
       tag: data.tag,
+      // 同一個 tag 的新通知會取代舊的，但仍要再響一次提醒
+      renotify: Boolean(data.tag),
       data: { url: data.url || "/review" },
     }),
   );
