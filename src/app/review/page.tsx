@@ -56,7 +56,7 @@ function Review() {
   return (
     <div className="space-y-4">
       <div className="flex items-baseline justify-between">
-        <h1 className="text-2xl font-bold">
+        <h1 className="text-xl font-semibold">
           {mode === "all" ? "自由練習" : "今日複習"}
           {subject && `・${subject}`}
         </h1>
@@ -65,11 +65,11 @@ function Review() {
         </span>
       </div>
 
-      {error && <p className="text-red-600">{error}</p>}
+      {error && <p className="text-rose-600">{error}</p>}
 
       {!loading && !q && (
-        <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center space-y-3">
-          <p className="text-4xl">🎉</p>
+        <div className="py-16 text-center space-y-4">
+          <p className="text-4xl"></p>
           <p>{mode === "all" ? "沒有未精熟的錯題了！" : "今天的複習都完成了！"}</p>
           <div className="flex flex-wrap justify-center gap-2">
             {mode !== "all" && (
@@ -80,7 +80,7 @@ function Review() {
                 想多練：自由練習
               </Link>
             )}
-            <Link href="/add" className="inline-block px-4 py-2 rounded-xl bg-blue-600 text-white">
+            <Link href="/add" className="inline-block px-4 py-2 rounded-xl bg-slate-900 text-white">
               新增錯題
             </Link>
           </div>
@@ -89,23 +89,23 @@ function Review() {
       )}
 
       {q && (
-        <article className={`rounded-2xl bg-white border border-slate-200 p-5 space-y-4 ${loading ? "opacity-50" : ""}`}>
+        <article className={`space-y-5 pt-2 ${loading ? "opacity-50" : ""}`}>
           <Tags q={q} />
           {isDue(q) && stageOf(q) < TOTAL_STAGES && (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-sm">
-              <b>📅 {STAGE_LABELS[stageOf(q)]}</b>（第 {stageOf(q) + 1}/{TOTAL_STAGES} 次）
-              <p className="text-amber-800">{STAGE_TIPS[stageOf(q)]}</p>
+            <div className="rounded-xl border-l-2 border-slate-900 pl-3 py-0.5 text-sm">
+              <b>{STAGE_LABELS[stageOf(q)]}</b>（第 {stageOf(q) + 1}/{TOTAL_STAGES} 次）
+              <p className="text-slate-500">{STAGE_TIPS[stageOf(q)]}</p>
             </div>
           )}
           <QuestionBody q={q} showImage={showPhoto} showOptions={false} />
           {!showPhoto && (
-            <button onClick={() => setShowPhoto(true)} className="text-sm text-blue-600 underline">
+            <button onClick={() => setShowPhoto(true)} className="text-sm text-slate-900 underline">
               查看原始照片
             </button>
           )}
           {q.keyConcepts.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-slate-600">💡 提示：相關觀念</summary>
+              <summary className="cursor-pointer text-slate-600">提示：相關觀念</summary>
               <ul className="list-disc pl-5 mt-1">
                 {q.keyConcepts.map((c) => (
                   <li key={c}>{c}</li>

@@ -15,7 +15,7 @@ export async function sendDailyReminder(force = false) {
   const detail = [...byStage.entries()].map(([k, n]) => `${k} ${n} 題`).join("、");
 
   const result = await sendToAll({
-    title: due.length ? `📚 今天有 ${due.length} 題錯題要複習` : "📚 錯題本通知測試",
+    title: due.length ? `今天有 ${due.length} 題錯題要複習` : "錯題本通知測試",
     body: due.length ? `${detail}。花幾分鐘把它們做完吧！` : "通知設定成功！之後到了複習日就會提醒你。",
     url: "/review",
     tag: "daily-review",

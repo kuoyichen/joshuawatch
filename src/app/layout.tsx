@@ -11,14 +11,14 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#2563eb",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-Hant-TW" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
-        <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-4 pb-24">{children}</main>
+      <body className="min-h-full flex flex-col bg-white text-slate-900">
+        <main className="flex-1 w-full max-w-xl mx-auto px-5 pt-4 pb-28">{children}</main>
         <NavBar />
       </body>
     </html>

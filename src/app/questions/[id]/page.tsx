@@ -79,23 +79,23 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
     router.push("/questions");
   }
 
-  if (error) return <p className="text-red-600">{error}</p>;
+  if (error) return <p className="text-rose-600">{error}</p>;
   if (!q) return <p className="text-slate-500">載入中…</p>;
 
   return (
     <div className="space-y-4">
-      <button onClick={() => router.back()} className="text-sm text-blue-600">
+      <button onClick={() => router.back()} className="text-sm text-slate-900">
         ← 返回
       </button>
 
       {!editing ? (
-        <article className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
+        <article className="space-y-5 pt-2">
           <Tags q={q} />
           <QuestionBody q={q} />
           {q.keyConcepts.length > 0 && (
-            <p className="text-sm text-slate-600">💡 相關觀念：{q.keyConcepts.join("、")}</p>
+            <p className="text-sm text-slate-600">相關觀念：{q.keyConcepts.join("、")}</p>
           )}
-          {q.note && <p className="text-sm text-slate-600">📝 備註：{q.note}</p>}
+          {q.note && <p className="text-sm text-slate-600">備註：{q.note}</p>}
           {q.answerText || q.correctOptions?.length ? (
             <details className="rounded-xl bg-slate-50 p-3 text-sm">
               <summary className="cursor-pointer font-semibold">查看正確答案與解析</summary>
@@ -106,7 +106,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
               {q.explanation && <p className="mt-2 whitespace-pre-wrap leading-relaxed">{q.explanation}</p>}
             </details>
           ) : (
-            <button onClick={solve} disabled={solving} className="text-sm text-blue-600 underline">
+            <button onClick={solve} disabled={solving} className="text-sm text-slate-900 underline">
               {solving ? "解題中…" : "產生正確答案與解析"}
             </button>
           )}
@@ -130,7 +130,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
           </div>
         </article>
       ) : (
-        <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3 text-sm">
+        <div className="space-y-4 text-sm pt-2">
           {(["subject", "topic"] as const).map((k) => (
             <label key={k} className="block">
               {k === "subject" ? "科目" : "單元"}
@@ -232,7 +232,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
                       }
                     : form,
                 )
-              } className="flex-1 py-2 rounded-xl bg-blue-600 text-white">
+              } className="flex-1 py-2 rounded-xl bg-slate-900 text-white">
               儲存
             </button>
             <button onClick={() => setEditing(false)} className="flex-1 py-2 rounded-xl border border-slate-300">
@@ -244,17 +244,17 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
 
       {!editing && (
         <div className="grid grid-cols-3 gap-2 text-sm">
-          <button onClick={startEdit} className="py-2 rounded-xl border border-slate-300 bg-white">
-            ✏️ 修改
+          <button onClick={startEdit} className="py-2 rounded-xl border border-slate-200">
+            修改
           </button>
           <button
             onClick={() => patch({ mastered: !q.mastered })}
-            className="py-2 rounded-xl border border-slate-300 bg-white"
+            className="py-2 rounded-xl border border-slate-200"
           >
-            {q.mastered ? "↩️ 取消精熟" : "⭐ 標為精熟"}
+            {q.mastered ? "↩取消精熟" : "標為精熟"}
           </button>
-          <button onClick={remove} className="py-2 rounded-xl border border-rose-300 text-rose-600 bg-white">
-            🗑️ 刪除
+          <button onClick={remove} className="py-2 rounded-xl border border-slate-200 text-rose-600">
+            刪除
           </button>
         </div>
       )}
