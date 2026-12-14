@@ -61,7 +61,7 @@ function Review() {
           {subject && `・${subject}`}
         </h1>
         <span className="text-sm text-slate-500">
-          本次已練習 {done} 題・今天還有 {remaining} 題
+          剩 {remaining} 題
         </span>
       </div>
 
@@ -92,7 +92,7 @@ function Review() {
         <article className={`space-y-5 pt-2 ${loading ? "opacity-50" : ""}`}>
           <Tags q={q} />
           {isDue(q) && stageOf(q) < TOTAL_STAGES && (
-            <div className="rounded-xl border-l-2 border-slate-900 pl-3 py-0.5 text-sm">
+            <div className="border-l-2 border-slate-900 pl-3 py-0.5 text-sm">
               <b>{STAGE_LABELS[stageOf(q)]}</b>（第 {stageOf(q) + 1}/{TOTAL_STAGES} 次）
               <p className="text-slate-500">{STAGE_TIPS[stageOf(q)]}</p>
             </div>
@@ -132,7 +132,6 @@ function Review() {
           </button>
         </article>
       )}
-      <p className="text-xs text-slate-400 text-center">連續答對 3 次會自動標為「已精熟」。</p>
     </div>
   );
 }
