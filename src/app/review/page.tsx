@@ -22,29 +22,45 @@ function Review() {
   const [q, setQ] = useState<WrongQuestion | null | undefined>(undefined);
   const [round, setRound] = useState(0);
   const [showPhoto, setShowPhoto] = useState(false);
+  // 自由練習時，這一輪已經練過的題目（避免一直出同一題）
+  const [practiced, setPracticed] = useState<Set<string>>(() => new Set());
 
   // 題目清單在前端，挑下一題不需要再等伺服器
   const pick = useCallback(
-    (list: WrongQuestion[], exclude?: string) =>
-      pickForReview(list, { subject: subject || undefined, project: project || undefined, excludeId: exclude, mode }),
+    (list: WrongQuestion[], exclude?: string, done?: ReadonlySet<string>) =>
+      pickForReview(list, {
+        subject: subject || undefined,
+        project: project || undefined,
+        excludeId: exclude,
+        mode,
+        practiced: done,
+      }),
     [subject, project, mode],
   );
 
   // 拿到題目清單時挑第一題；之後清單在背景更新不會換題，
   // 只有在原本沒有題目（例如快取是空的）時才補挑
-  const [seenAll, setSeenAll] = useState(all);
+  const [seenAll, setSeenAll] = useState<typeof all | undefined>(undefined);
   if (all !== seenAll) {
     setSeenAll(all);
     if (all && (q === undefined || q === null)) setQ(pick(all));
   }
 
-  const remaining = (all ?? []).filter((x) => (!subject || x.subject === subject) && inProject(x, project) && isDue(x)).length;
+  const inScope = (all ?? []).filter((x) => (!subject || x.subject === subject) && inProject(x, project));
+  const remaining = inScope.filter((x) => isDue(x)).length;
   const loading = q === undefined;
 
   function loadNext(exclude?: string) {
     if (!all) return;
     setShowPhoto(false);
-    setQ(pick(all, exclude));
+    let done = practiced;
+    if (exclude) {
+      done = new Set(practiced).add(exclude);
+      // 範圍內每題都練過一輪了，就重新開始一輪
+      if (inScope.every((x) => done.has(x.id))) done = new Set([exclude]);
+      setPracticed(done);
+    }
+    setQ(pick(all, exclude, done));
     setRound((r) => r + 1);
     window.scrollTo({ top: 0 });
   }
@@ -58,7 +74,7 @@ function Review() {
           {subject && `・${subject}`}
         </h1>
         <span className="text-sm text-slate-500">
-          剩 {remaining} 題
+          {mode === "all" ? `這輪已練 ${practiced.size}／${inScope.length} 題` : `剩 ${remaining} 題`}
         </span>
       </div>
 
@@ -67,22 +83,31 @@ function Review() {
       {!loading && !q && (
         <div className="py-16 text-center space-y-4">
           <p className="text-4xl"></p>
-          <p>{mode === "all" ? "沒有未精熟的錯題了！" : "今天的複習都完成了！"}</p>
+          <p>{mode === "all" ? "這個範圍還沒有錯題。" : "今天的複習都完成了！"}</p>
           <div className="flex flex-wrap justify-center gap-2">
             {mode !== "all" && (
               <Link
                 href={`/review?mode=all${subject ? `&subject=${encodeURIComponent(subject)}` : ""}${project ? `&project=${project}` : ""}`}
                 className="inline-block px-4 py-2 rounded-xl border border-slate-300"
               >
-                想多練：自由練習
+                {subject || projectName ? `再練習${projectName ? `・${projectName}` : ""}${subject ? `・${subject}` : ""}` : "再練習"}
+              </Link>
+            )}
+            {mode !== "all" && (subject || project) && (
+              <Link href="/review?mode=all" className="inline-block px-4 py-2 rounded-xl border border-slate-300">
+                再練習全部科目
               </Link>
             )}
             <Link href="/add" className="inline-block px-4 py-2 rounded-xl bg-slate-900 text-white">
               新增錯題
             </Link>
           </div>
-          {mode !== "all" && <p className="text-xs text-slate-400">自由練習會記錄對錯，但不會改變複習排程。</p>}
+          {mode !== "all" && <p className="text-xs text-slate-400">再練習會記錄對錯，但不會改變複習排程。</p>}
         </div>
+      )}
+
+      {q && mode === "all" && (
+        <p className="text-xs text-slate-400">自由練習：會記錄對錯，但不會改變複習排程。練完一輪會自動重新開始。</p>
       )}
 
       {q && (
@@ -132,10 +157,17 @@ function Review() {
   );
 }
 
+// 網址參數（科目、專案、模式）改變時重新挑題，
+// 例如從「今天的複習都完成了」點「再練習」時，不會沿用剛才「沒有題目」的狀態
+function ReviewKeyed() {
+  const params = useSearchParams();
+  return <Review key={params.toString()} />;
+}
+
 export default function ReviewPage() {
   return (
     <Suspense>
-      <Review />
+      <ReviewKeyed />
     </Suspense>
   );
 }
