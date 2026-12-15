@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import { recognizeQuestion } from "@/lib/recognize";
+import { normalizeFigures, recognizeQuestion } from "@/lib/recognize";
 import { listQuestions, saveQuestion } from "@/lib/store";
 import { putImage } from "@/lib/blob";
 import { ensureAnswer } from "@/lib/ensure-answer";
@@ -65,6 +65,7 @@ export async function POST(req: NextRequest) {
       questionText: rec.questionText,
       options: rec.options,
       keyConcepts: rec.keyConcepts,
+      figures: normalizeFigures(rec.figures),
       multipleAnswers: rec.multipleAnswers,
       note,
       projectId,
