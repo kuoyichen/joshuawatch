@@ -188,33 +188,41 @@ export function NotifyToggle() {
           <span className="shrink-0 text-sm text-emerald-600">已開啟</span>
         )}
       </div>
-      {state === "on" && available.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-xs text-slate-500">提醒時段（點一下開關，複習完了當天就不會再吵你）</p>
-          <div className="flex flex-wrap gap-1.5">
-            {available.map((h) => {
-              const on = hours.includes(h);
-              return (
-                <button
-                  key={h}
-                  onClick={() => toggleHour(h)}
-                  aria-pressed={on}
-                  className={`w-12 py-1 rounded-lg border text-xs tabular-nums ${
-                    on ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 text-slate-500"
-                  }`}
-                >
-                  {h}:00
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
       {state === "on" && (
-        <div className="flex gap-4 text-xs">
-          <button onClick={test} disabled={busy} className="text-slate-500 underline underline-offset-4">傳送測試通知</button>
-          <button onClick={disable} disabled={busy} className="text-slate-400 underline underline-offset-4">關閉通知</button>
-        </div>
+        // 預設收起來，點「調整提醒時段」才展開，不會一直佔著首頁
+        <details className="group text-xs">
+          <summary className="cursor-pointer list-none flex justify-between text-slate-500">
+            調整提醒時段 <span className="text-slate-300 group-open:rotate-90 transition">›</span>
+          </summary>
+          <div className="mt-2 space-y-3">
+            {available.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-slate-500">點一下開關時段，複習完了當天就不會再吵你</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {available.map((h) => {
+                    const on = hours.includes(h);
+                    return (
+                      <button
+                        key={h}
+                        onClick={() => toggleHour(h)}
+                        aria-pressed={on}
+                        className={`w-12 py-1 rounded-lg border tabular-nums ${
+                          on ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 text-slate-500"
+                        }`}
+                      >
+                        {h}:00
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <div className="flex gap-4">
+              <button onClick={test} disabled={busy} className="text-slate-500 underline underline-offset-4">傳送測試通知</button>
+              <button onClick={disable} disabled={busy} className="text-slate-400 underline underline-offset-4">關閉通知</button>
+            </div>
+          </div>
+        </details>
       )}
       {state === "denied" && (
         <p className="text-sm text-rose-600">通知被封鎖了。請到瀏覽器的網站設定，把這個網站的「通知」改成允許，再重新整理。</p>
