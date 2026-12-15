@@ -19,6 +19,9 @@ export default function Home() {
     due: due.filter((q) => q.projectId === p.id).length,
   }));
   for (const q of due) dueBySubject.set(q.subject, (dueBySubject.get(q.subject) ?? 0) + 1);
+  const totalBySubject = new Map<string, number>();
+  for (const q of questions ?? []) totalBySubject.set(q.subject, (totalBySubject.get(q.subject) ?? 0) + 1);
+  const allDone = questions !== null && questions.length > 0 && due.length === 0;
 
   return (
     <div className="space-y-10 pt-6">
@@ -35,8 +38,11 @@ export default function Home() {
       {error && <p className="text-sm text-rose-600">{error}</p>}
 
       <section className="space-y-3">
-        <Link href="/review" className="block w-full text-center py-3.5 rounded-xl bg-slate-900 text-white font-medium">
-          開始複習
+        <Link
+          href={allDone ? "/review?mode=all" : "/review"}
+          className="block w-full text-center py-3.5 rounded-xl bg-slate-900 text-white font-medium"
+        >
+          {allDone ? "再練習（全部）" : "開始複習"}
         </Link>
         <Link href="/add" className="block w-full text-center py-3.5 rounded-xl border border-slate-200 font-medium">
           拍照新增錯題
@@ -64,18 +70,24 @@ export default function Home() {
         </section>
       )}
 
-      {dueBySubject.size > 1 && (
+      {totalBySubject.size > 0 && (
         <section>
-          <h2 className="text-xs text-slate-400 mb-2">依科目複習</h2>
+          <h2 className="text-xs text-slate-400 mb-2">依科目複習・練習</h2>
           <ul className="divide-y divide-slate-100 border-y border-slate-100">
-            {[...dueBySubject.entries()].map(([s, n]) => (
-              <li key={s}>
-                <Link href={`/review?subject=${encodeURIComponent(s)}`} className="flex justify-between py-3 text-sm">
-                  <span>{s}</span>
-                  <span className="text-slate-400">{n} 題 ›</span>
-                </Link>
-              </li>
-            ))}
+            {[...totalBySubject.entries()].map(([s, total]) => {
+              const n = dueBySubject.get(s) ?? 0;
+              return (
+                <li key={s}>
+                  <Link
+                    href={`/review?subject=${encodeURIComponent(s)}${n ? "" : "&mode=all"}`}
+                    className="flex justify-between py-3 text-sm"
+                  >
+                    <span>{s}</span>
+                    <span className="text-slate-400">{n ? `今天 ${n} 題` : `已複習完・再練習（${total} 題）`} ›</span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

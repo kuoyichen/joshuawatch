@@ -31,18 +31,30 @@ export function inProject(q: WrongQuestion, project?: string): boolean {
 /**
  * 挑選下一題複習：
  * 預設只出「今天該複習」的題目（依 0／1／3／7 天排程），越早到期越優先、答錯的優先。
- * mode = "all" 時從所有未精熟的題目中挑（自由練習）。
+ * mode = "all" 時是自由練習：不管排程，優先挑未精熟的題目；全部精熟了就從所有題目挑，
+ * 所以只要有題目就一定能一直練下去。
+ * practiced：這一輪已經練過的題目，會先避開；全部練過一輪後再重新輪一次。
  */
 export function pickForReview(
   all: WrongQuestion[],
-  opts: { subject?: string; project?: string; excludeId?: string; mode?: "due" | "all" } = {},
+  opts: {
+    subject?: string;
+    project?: string;
+    excludeId?: string;
+    mode?: "due" | "all";
+    practiced?: ReadonlySet<string>;
+  } = {},
 ): WrongQuestion | null {
-  let pool = all.filter(
-    (q) =>
-      (!opts.subject || q.subject === opts.subject) &&
-      inProject(q, opts.project) &&
-      (opts.mode === "all" ? !q.mastered : isDue(q)),
-  );
+  const scope = all.filter((q) => (!opts.subject || q.subject === opts.subject) && inProject(q, opts.project));
+  let pool: WrongQuestion[];
+  if (opts.mode === "all") {
+    const fresh = scope.filter((q) => !opts.practiced?.has(q.id));
+    const base = fresh.length ? fresh : scope; // 都練過了就重新一輪
+    const unmastered = base.filter((q) => !q.mastered);
+    pool = unmastered.length ? unmastered : base;
+  } else {
+    pool = scope.filter((q) => isDue(q));
+  }
   if (pool.length > 1 && opts.excludeId) {
     pool = pool.filter((q) => q.id !== opts.excludeId);
   }
