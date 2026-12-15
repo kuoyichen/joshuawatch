@@ -1,5 +1,6 @@
 import type { WrongQuestion } from "@/lib/types";
 import { MathText } from "@/components/MathText";
+import { QuestionFigures, hasFigureMark, imageSrc, shortenFigureText } from "@/components/QuestionFigures";
 
 export function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("zh-TW", {
@@ -30,9 +31,12 @@ export function QuestionBody({
   showImage?: boolean;
   showOptions?: boolean;
 }) {
+  // 圖會直接顯示，題目文字裡冗長的圖片描述縮成［圖 10］
+  const text = hasFigureMark(q.questionText) ? shortenFigureText(q.questionText) : q.questionText;
   return (
     <div className="space-y-3">
-      <p className="whitespace-pre-wrap leading-relaxed text-[17px]"><MathText text={q.questionText} /></p>
+      <p className="whitespace-pre-wrap leading-relaxed text-[17px]"><MathText text={text} /></p>
+      <QuestionFigures q={q} photoShown={showImage} />
       {showOptions && q.options.length > 0 && (
         <ul className="space-y-1">
           {q.options.map((o, i) => (
@@ -45,8 +49,7 @@ export function QuestionBody({
       {showImage && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          // public 的圖片直接從 Blob CDN 載入，不用繞經伺服器
-          src={q.imageAccess === "public" ? q.imageUrl : `/api/questions/${q.id}/image`}
+          src={imageSrc(q)}
           alt="錯題原始照片"
           className="w-full rounded-lg border border-slate-100"
         />

@@ -19,6 +19,22 @@ const AnswerFields = {
   explanation: z.string().describe("簡要解題過程與解析，繁體中文，3～8 句"),
 };
 
+const FiguresField = z
+  .array(
+    z.object({
+      label: z.string().describe("圖的名稱，例如「圖 10」；題目沒有編號就寫「圖」"),
+      box: z
+        .object({
+          x: z.number().describe("圖左緣位置，0～1000（0 = 照片最左，1000 = 最右）"),
+          y: z.number().describe("圖上緣位置，0～1000（0 = 照片最上，1000 = 最下）"),
+          width: z.number().describe("圖的寬度，0～1000"),
+          height: z.number().describe("圖的高度，0～1000"),
+        })
+        .describe("圖在照片中的範圍（以照片寬高為 1000 的比例座標），要完整包含整張圖、座標軸、標示與圖說"),
+    }),
+  )
+  .describe("題目中的圖、表、示意圖、座標圖等（不含選項文字）；沒有圖則為空陣列");
+
 const RecognitionSchema = z.object({
   subject: z
     .string()
@@ -30,11 +46,12 @@ const RecognitionSchema = z.object({
   questionText: z
     .string()
     .describe(
-      "完整的題目文字（不含選項），保持原文語言。數學式用純文字或 LaTeX（以 $ 包起來）表示；若有圖形，用［圖：簡短描述］標示。不要包含學生的作答或老師的批改痕跡。",
+      "完整的題目文字（不含選項），保持原文語言。數學式用純文字或 LaTeX（以 $ 包起來）表示；若有圖、表或示意圖，題目文字裡只用［圖 10］這種簡短標記表示位置（不要用文字描述圖的內容，圖會另外從照片截取顯示）。不要包含學生的作答或老師的批改痕跡。",
     ),
   options: z.array(z.string()).describe("選擇題的選項，依序列出，例如 ['(A) 3', '(B) 5']；沒有選項則為空陣列"),
   keyConcepts: z.array(z.string()).describe("解這題需要的 1～4 個關鍵觀念，繁體中文"),
   multipleAnswers: MultipleAnswers,
+  figures: FiguresField,
 });
 
 export type Recognition = z.infer<typeof RecognitionSchema>;
@@ -47,6 +64,7 @@ const SYSTEM_PROMPT = `你是協助學生整理錯題本的助手。使用者會
 - 題目文字只辨識題目本身；忽略學生寫的答案、塗改、打勾打叉。
 - 題目若標示「多選題」或有多個正確選項，multipleAnswers 設為 true。
 - 若題目部分模糊或被切掉，盡力推測並在不確定處加上（？）。
+- 題目有圖（相圖、座標圖、幾何圖、實驗裝置、表格等）時，在 figures 標出每張圖在照片中的範圍，題目文字裡只放［圖 10］這類簡短標記。
 - 分類用繁體中文（台灣用語）。同一科目的名稱請保持一致，例如一律用「數學」而不是「算數」。`;
 
 let client: Anthropic | null = null;
@@ -107,6 +125,45 @@ export async function recognizeQuestion(
   if (response.stop_reason === "refusal") throw new Error("模型拒絕處理這張圖片");
   if (!response.parsed_output) throw new Error("無法解析辨識結果");
   return response.parsed_output;
+}
+
+export type Figure = { label: string; box: { x: number; y: number; w: number; h: number } };
+
+/** 把模型回傳的 0～1000 座標換成 0～1 的比例，並往外留一點邊、夾在照片範圍內。 */
+export function normalizeFigures(raw: z.infer<typeof FiguresField>): Figure[] {
+  const PAD = 0.02;
+  return raw
+    .map(({ label, box }) => {
+      const x0 = Math.max(0, box.x / 1000 - PAD);
+      const y0 = Math.max(0, box.y / 1000 - PAD);
+      const x1 = Math.min(1, (box.x + box.width) / 1000 + PAD);
+      const y1 = Math.min(1, (box.y + box.height) / 1000 + PAD);
+      return { label, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+    })
+    .filter((f) => f.box.w > 0.03 && f.box.h > 0.03);
+}
+
+/** 舊錯題補找圖：只回傳圖的位置，不重新辨識題目。 */
+export async function detectFigures(image: { base64: string; mediaType: ImageMediaType }): Promise<Figure[]> {
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: "你負責在考卷題目照片中找出圖、表、示意圖、座標圖的位置，好讓程式把圖截下來放在題目旁邊。",
+    output_config: { effort: "low", format: zodOutputFormat(z.object({ figures: FiguresField })) },
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } },
+          { type: "text", text: "請標出這張照片裡每張圖的範圍；只有文字沒有圖就回傳空陣列。" },
+        ],
+      },
+    ],
+  });
+  if (!response.parsed_output) throw new Error("無法找出題目中的圖");
+  return normalizeFigures(response.parsed_output.figures);
 }
 
 /** 替還沒有答案的錯題補上正確答案與解析（新增後在背景執行，舊錯題則在第一次作答時執行）。 */

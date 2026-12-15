@@ -20,6 +20,8 @@ export interface WrongQuestion {
   questionText: string; // 完整辨識出的題目
   options: string[]; // 選擇題選項（若有）
   keyConcepts: string[]; // 相關觀念
+  // 題目中的圖在照片裡的位置（0～1 比例），顯示時從照片截出來；undefined 表示還沒偵測過（舊資料）
+  figures?: { label: string; box: { x: number; y: number; w: number; h: number } }[];
   // 正確答案（舊資料可能沒有，第一次作答時再自動解題）
   multipleAnswers?: boolean; // 是否為多選題
   correctOptions?: number[]; // 選擇題正確選項的索引（從 0 開始）
