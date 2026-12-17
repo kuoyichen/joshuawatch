@@ -116,20 +116,16 @@ export function AnswerForm({
               let style = picked ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-slate-50";
               let boxStyle = picked ? "bg-slate-900 border-slate-900 text-white" : "border-slate-300 bg-white";
               let icon: "check" | "cross" | null = picked ? "check" : null;
-              let label: { text: string; cls: string } | null = null;
               if (state === "hit") {
                 style = "border-emerald-600 bg-emerald-50";
                 boxStyle = "bg-emerald-600 border-emerald-600 text-white";
-                label = { text: "答對", cls: "text-emerald-700" };
               } else if (state === "wrong") {
                 style = "border-rose-600 bg-rose-50";
                 boxStyle = "bg-rose-600 border-rose-600 text-white";
                 icon = "cross";
-                label = { text: "選錯", cls: "text-rose-700" };
               } else if (state === "missed") {
-                style = "border-emerald-600 bg-white";
-                boxStyle = "border-emerald-600 bg-white";
-                label = { text: multi ? "漏選" : "正確答案", cls: "text-emerald-700" };
+                style = "border-dashed border-amber-500 bg-amber-50";
+                boxStyle = "border-amber-500 bg-white";
               } else if (state === "none") {
                 style = "border-slate-200 bg-white text-slate-400";
               }
@@ -139,7 +135,7 @@ export function AnswerForm({
                     type="button"
                     onClick={() => toggle(i)}
                     disabled={!!result || busy}
-                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl border-[1.5px] ${style}`}
+                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl border-2 ${style}`}
                   >
                     <span
                       className={`mt-0.5 shrink-0 w-5 h-5 border-[1.5px] flex items-center justify-center ${multi ? "rounded" : "rounded-full"} ${boxStyle}`}
@@ -151,11 +147,6 @@ export function AnswerForm({
                       )}
                     </span>
                     <span className="flex-1"><MathText text={withLabel(o, i)} /></span>
-                    {label && (
-                      <span className={`shrink-0 mt-0.5 text-xs font-semibold tracking-wide whitespace-nowrap ${label.cls}`}>
-                        {label.text}
-                      </span>
-                    )}
                   </button>
                 </li>
               );
