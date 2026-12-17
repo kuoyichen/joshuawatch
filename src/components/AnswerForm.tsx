@@ -10,6 +10,26 @@ export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
 }
 
+const LABEL_RE = /^\s*[(（]?\s*[A-HＡ-Ｈa-h]\s*[)）.．、:：]/;
+
+/** 選項顯示用的標號：選項文字本身沒有 (A)(B) 時補上原本的標號，打亂順序後仍對得上解析。 */
+function withLabel(text: string, i: number) {
+  return LABEL_RE.test(text) ? text : `(${String.fromCharCode(65 + i)}) ${text}`;
+}
+
+/** 回傳打亂後的選項索引；三個以上選項時避免剛好和原本順序一樣。 */
+function shuffledOrder(n: number): number[] {
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let tries = 0; tries < 5; tries++) {
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    if (n < 3 || order.some((v, i) => v !== i)) break;
+  }
+  return order;
+}
+
 interface Result {
   correct: boolean;
   feedback: string;
@@ -32,6 +52,8 @@ export function AnswerForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  // 每次出題都把選項打亂（作答紀錄仍用原本的索引，批改不受影響）
+  const [order] = useState(() => shuffledOrder(q.options.length));
 
   function toggle(i: number) {
     if (result) return;
@@ -85,13 +107,27 @@ export function AnswerForm({
         <>
           <p className="text-sm text-slate-500">{multi ? "多選題：勾選所有正確的選項" : "單選題：選一個答案"}</p>
           <ul className="space-y-2">
-            {q.options.map((o, i) => {
+            {order.map((i) => {
+              const o = q.options[i];
               const picked = selected.includes(i);
+              const isCorrect = correctSet.has(i);
+              // 批改後四種狀態：答對（有選且正確）、選錯（有選但錯）、漏選（沒選但正確）、其他
+              const state = !result ? null : picked ? (isCorrect ? "hit" : "wrong") : isCorrect ? "missed" : "none";
               let style = picked ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-slate-50";
-              if (result) {
-                if (correctSet.has(i)) style = "border-emerald-500 bg-emerald-50";
-                else if (picked) style = "border-rose-400 bg-rose-50";
-                else style = "border-slate-200 bg-slate-50 opacity-70";
+              let boxStyle = picked ? "bg-slate-900 border-slate-900 text-white" : "border-slate-300 bg-white";
+              let icon: "check" | "cross" | null = picked ? "check" : null;
+              if (state === "hit") {
+                style = "border-emerald-600 bg-emerald-50";
+                boxStyle = "bg-emerald-600 border-emerald-600 text-white";
+              } else if (state === "wrong") {
+                style = "border-rose-600 bg-rose-50";
+                boxStyle = "bg-rose-600 border-rose-600 text-white";
+                icon = "cross";
+              } else if (state === "missed") {
+                style = "border-dashed border-amber-500 bg-amber-50";
+                boxStyle = "border-amber-500 bg-white";
+              } else if (state === "none") {
+                style = "border-slate-200 bg-white text-slate-400";
               }
               return (
                 <li key={i}>
@@ -99,16 +135,18 @@ export function AnswerForm({
                     type="button"
                     onClick={() => toggle(i)}
                     disabled={!!result || busy}
-                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl border ${style}`}
+                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl border-2 ${style}`}
                   >
                     <span
-                      className={`mt-0.5 shrink-0 w-5 h-5 border flex items-center justify-center text-xs ${multi ? "rounded" : "rounded-full"} ${picked ? "bg-slate-900 border-blue-600 text-white" : "border-slate-400"}`}
+                      className={`mt-0.5 shrink-0 w-5 h-5 border-[1.5px] flex items-center justify-center ${multi ? "rounded" : "rounded-full"} ${boxStyle}`}
                     >
-                      {picked ? "" : ""}
+                      {icon && (
+                        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          {icon === "check" ? <path d="M3.5 8.5l3 3 6-7" /> : <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />}
+                        </svg>
+                      )}
                     </span>
-                    <span className="flex-1"><MathText text={o} /></span>
-                    {result && correctSet.has(i) && <span className="text-emerald-600"></span>}
-                    {result && picked && !correctSet.has(i) && <span className="text-rose-500"></span>}
+                    <span className="flex-1"><MathText text={withLabel(o, i)} /></span>
                   </button>
                 </li>
               );
