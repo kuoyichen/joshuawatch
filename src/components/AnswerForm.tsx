@@ -113,26 +113,25 @@ export function AnswerForm({
               const isCorrect = correctSet.has(i);
               // 批改後四種狀態：答對（有選且正確）、選錯（有選但錯）、漏選（沒選但正確）、其他
               const state = !result ? null : picked ? (isCorrect ? "hit" : "wrong") : isCorrect ? "missed" : "none";
-              let style = picked ? "border-2 border-slate-900 bg-slate-50" : "border-2 border-slate-200 bg-slate-50";
-              let boxStyle = picked ? "bg-slate-900 border-slate-900 text-white" : "border-slate-400 bg-white";
-              let boxMark = picked ? "✓" : "";
-              let badge: { text: string; cls: string } | null = null;
+              let style = picked ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-slate-50";
+              let boxStyle = picked ? "bg-slate-900 border-slate-900 text-white" : "border-slate-300 bg-white";
+              let icon: "check" | "cross" | null = picked ? "check" : null;
+              let label: { text: string; cls: string } | null = null;
               if (state === "hit") {
-                style = "border-2 border-emerald-600 bg-emerald-100";
+                style = "border-emerald-600 bg-emerald-50";
                 boxStyle = "bg-emerald-600 border-emerald-600 text-white";
-                badge = { text: "✓ 答對", cls: "bg-emerald-600 text-white" };
+                label = { text: "答對", cls: "text-emerald-700" };
               } else if (state === "wrong") {
-                style = "border-2 border-rose-600 bg-rose-100";
+                style = "border-rose-600 bg-rose-50";
                 boxStyle = "bg-rose-600 border-rose-600 text-white";
-                boxMark = "✗";
-                badge = { text: "✗ 選錯", cls: "bg-rose-600 text-white" };
+                icon = "cross";
+                label = { text: "選錯", cls: "text-rose-700" };
               } else if (state === "missed") {
-                style = "border-2 border-dashed border-amber-500 bg-amber-50";
-                boxStyle = "border-amber-500 bg-white text-amber-600";
-                boxMark = "!";
-                badge = { text: multi ? "! 漏選" : "正確答案", cls: "bg-amber-500 text-white" };
+                style = "border-emerald-600 bg-white";
+                boxStyle = "border-emerald-600 bg-white";
+                label = { text: multi ? "漏選" : "正確答案", cls: "text-emerald-700" };
               } else if (state === "none") {
-                style = "border-2 border-slate-200 bg-white opacity-60";
+                style = "border-slate-200 bg-white text-slate-400";
               }
               return (
                 <li key={i}>
@@ -140,17 +139,21 @@ export function AnswerForm({
                     type="button"
                     onClick={() => toggle(i)}
                     disabled={!!result || busy}
-                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl ${style}`}
+                    className={`w-full flex items-start gap-3 text-left px-3 py-3 rounded-xl border-[1.5px] ${style}`}
                   >
                     <span
-                      className={`mt-0.5 shrink-0 w-5 h-5 border-2 flex items-center justify-center text-xs font-bold ${multi ? "rounded" : "rounded-full"} ${boxStyle}`}
+                      className={`mt-0.5 shrink-0 w-5 h-5 border-[1.5px] flex items-center justify-center ${multi ? "rounded" : "rounded-full"} ${boxStyle}`}
                     >
-                      {boxMark}
+                      {icon && (
+                        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          {icon === "check" ? <path d="M3.5 8.5l3 3 6-7" /> : <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />}
+                        </svg>
+                      )}
                     </span>
                     <span className="flex-1"><MathText text={withLabel(o, i)} /></span>
-                    {badge && (
-                      <span className={`shrink-0 self-center rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap ${badge.cls}`}>
-                        {badge.text}
+                    {label && (
+                      <span className={`shrink-0 mt-0.5 text-xs font-semibold tracking-wide whitespace-nowrap ${label.cls}`}>
+                        {label.text}
                       </span>
                     )}
                   </button>
