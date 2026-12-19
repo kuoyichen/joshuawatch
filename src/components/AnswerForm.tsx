@@ -10,11 +10,15 @@ export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
 }
 
-const LABEL_RE = /^\s*[(（]?\s*[A-HＡ-Ｈa-h]\s*[)）.．、:：]/;
+// 選項開頭原本的標號：(A)、（B）、(1)、A.、① 等
+const LABEL_RE = /^\s*(?:[(（]\s*(?:[A-HＡ-Ｈa-h]|[1-9１-９])\s*[)）]|[A-HＡ-Ｈ]\s*[.．、:：]|[①-⑨])\s*/;
 
-/** 選項顯示用的標號：選項文字本身沒有 (A)(B) 時補上原本的標號，打亂順序後仍對得上解析。 */
-function withLabel(text: string, i: number) {
-  return LABEL_RE.test(text) ? text : `(${String.fromCharCode(65 + i)}) ${text}`;
+/** 打亂順序後依顯示位置重新標 (A)(B)(C)…，原本的標號拿掉，看起來才是正常順序。 */
+function displayLabel(pos: number) {
+  return `(${String.fromCharCode(65 + pos)})`;
+}
+function stripLabel(text: string) {
+  return text.replace(LABEL_RE, "");
 }
 
 /** 回傳打亂後的選項索引；三個以上選項時避免剛好和原本順序一樣。 */
@@ -107,7 +111,7 @@ export function AnswerForm({
         <>
           <p className="text-sm text-slate-500">{multi ? "多選題：勾選所有正確的選項" : "單選題：選一個答案"}</p>
           <ul className="space-y-2">
-            {order.map((i) => {
+            {order.map((i, pos) => {
               const o = q.options[i];
               const picked = selected.includes(i);
               const isCorrect = correctSet.has(i);
@@ -146,7 +150,7 @@ export function AnswerForm({
                         </svg>
                       )}
                     </span>
-                    <span className="flex-1"><MathText text={withLabel(o, i)} /></span>
+                    <span className="flex-1"><MathText text={`${displayLabel(pos)} ${stripLabel(o)}`} /></span>
                   </button>
                 </li>
               );
@@ -185,11 +189,24 @@ export function AnswerForm({
             {result.correct ? "答對了！" : "答錯了"}
           </div>
           {result.feedback && <p className="text-sm text-slate-600">{result.feedback}</p>}
-          {graded?.answerText && (
+          {q.options.length > 0 && correctSet.size > 0 ? (
+            // 選擇題用畫面上（打亂後）的標號顯示正確答案，才不會和原本的 (A)(B) 搞混
             <p>
               <span className="font-semibold">正確答案：</span>
-              <MathText text={graded.answerText} />
+              <MathText
+                text={order
+                  .map((i, pos) => (correctSet.has(i) ? `${displayLabel(pos)} ${stripLabel(q.options[i])}` : null))
+                  .filter(Boolean)
+                  .join("　")}
+              />
             </p>
+          ) : (
+            graded?.answerText && (
+              <p>
+                <span className="font-semibold">正確答案：</span>
+                <MathText text={graded.answerText} />
+              </p>
+            )
           )}
           {graded?.explanation && (
             <div className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed whitespace-pre-wrap">
