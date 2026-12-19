@@ -6,6 +6,7 @@ import type { WrongQuestion } from "@/lib/types";
 import { hasAnswer, isChoiceCorrect, normalizeAnswer, withReview } from "@/lib/review-logic";
 import { MathText } from "@/components/MathText";
 import { OptionFigures, optionText, useSplitFigures } from "@/components/QuestionFigures";
+import { hasOptionFigures } from "@/lib/figures";
 
 export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
@@ -57,8 +58,11 @@ export function AnswerForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
-  // 每次出題都把選項打亂（作答紀錄仍用原本的索引，批改不受影響）
-  const [order] = useState(() => shuffledOrder(q.options.length));
+  // 每次出題都把選項打亂（作答紀錄仍用原本的索引，批改不受影響）。
+  // 選項是從考卷截下來的圖時，圖上印著原本的 (A)(B)，所以保持原順序，標號才會對得上
+  const [order] = useState(() =>
+    hasOptionFigures(q) ? q.options.map((_, i) => i) : shuffledOrder(q.options.length),
+  );
   // 選項自己的圖（例如每個選項各一張座標圖）縮小附在該選項旁邊
   const { byOption } = useSplitFigures(q);
 

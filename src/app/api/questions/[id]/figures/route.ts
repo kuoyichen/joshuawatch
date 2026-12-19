@@ -6,7 +6,7 @@ import { needsFigureDetect } from "@/lib/figures";
 
 export const maxDuration = 60;
 
-// 舊錯題補找題目中的圖（新錯題在辨識時就會一併找好）；舊版沒分出選項各自的圖時也重找一次。
+// 舊錯題補找題目中的圖（新錯題在辨識時就會一併找好）。
 export async function POST(_req: NextRequest, ctx: RouteContext<"/api/questions/[id]/figures">) {
   const { id } = await ctx.params;
   const q = await getQuestion(id);

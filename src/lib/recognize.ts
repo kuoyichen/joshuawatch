@@ -30,9 +30,7 @@ const FiguresField = z
           width: z.number().describe("圖的寬度，0～1000"),
           height: z.number().describe("圖的高度，0～1000"),
         })
-        .describe(
-          "圖在照片中的範圍（以照片寬高為 1000 的比例座標），要完整包含整張圖、座標軸與圖上的標示；選項的圖不要框進選項標號 (A)(B) 本身",
-        ),
+        .describe("圖在照片中的範圍（以照片寬高為 1000 的比例座標），要完整包含整張圖、座標軸、標示與圖說"),
       option: z
         .number()
         .int()
@@ -141,8 +139,7 @@ export type Figure = { label: string; box: { x: number; y: number; w: number; h:
 export function normalizeFigures(raw: z.infer<typeof FiguresField>): Figure[] {
   return raw
     .map(({ label, box, option }) => {
-      // 選項的圖靠得很近，留邊少一點，才不會截到隔壁選項的標號
-      const PAD = option >= 0 ? 0.008 : 0.02;
+      const PAD = 0.02;
       const x0 = Math.max(0, box.x / 1000 - PAD);
       const y0 = Math.max(0, box.y / 1000 - PAD);
       const x1 = Math.min(1, (box.x + box.width) / 1000 + PAD);

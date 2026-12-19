@@ -43,13 +43,12 @@ export function splitFigures(options: string[], figures: Fig[]): { main: Fig[]; 
   return { main, byOption };
 }
 
-/**
- * 是否需要請伺服器（重新）找圖：
- * - 舊錯題從來沒找過圖、但文字裡有圖標記
- * - 舊版找圖沒有分出哪張圖屬於哪個選項，而選項裡有圖（重找一次，順便讓截圖不含選項標號）
- */
+/** 舊錯題從來沒找過圖、但文字裡有圖標記時，請伺服器補找一次。已經有的截圖不重找，免得原本對的圖被換掉。 */
 export function needsFigureDetect(q: Pick<WrongQuestion, "figures" | "questionText" | "options">): boolean {
-  const optionMarks = q.options.some(hasFigureMark);
-  if (q.figures === undefined) return hasFigureMark(q.questionText) || optionMarks;
-  return optionMarks && q.figures.length > 0 && q.figures.every((f) => f.option === undefined);
+  return q.figures === undefined && (hasFigureMark(q.questionText) || q.options.some(hasFigureMark));
+}
+
+/** 選項本身是圖（考卷上印著 (A)(B)… 的小圖）。 */
+export function hasOptionFigures(q: Pick<WrongQuestion, "figures" | "options">): boolean {
+  return q.options.some(hasFigureMark) || !!q.figures?.some((f) => (f.option ?? -1) >= 0);
 }
