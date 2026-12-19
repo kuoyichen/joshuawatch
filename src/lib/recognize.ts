@@ -46,9 +46,9 @@ const RecognitionSchema = z.object({
   questionText: z
     .string()
     .describe(
-      "完整的題目文字（不含選項），保持原文語言。數學式用純文字或 LaTeX（以 $ 包起來）表示；若有圖、表或示意圖，題目文字裡只用［圖 10］這種簡短標記表示位置（不要用文字描述圖的內容，圖會另外從照片截取顯示）。不要包含學生的作答或老師的批改痕跡。",
+      "完整的題目文字（不含選項），保持原文語言。所有數學式（變數、下標、次方、對數、根號、分數等）一律用 LaTeX 並以 $ 包起來，例如 $x_1$、$2^x$、$\\log_2 x$、$\\sqrt{17}$，不要寫成 x_1、2^x、log_2 x 這種純文字；若有圖、表或示意圖，題目文字裡只用［圖 10］這種簡短標記表示位置（不要用文字描述圖的內容，圖會另外從照片截取顯示）。不要包含學生的作答或老師的批改痕跡。",
     ),
-  options: z.array(z.string()).describe("選擇題的選項，依序列出，例如 ['(A) 3', '(B) 5']；沒有選項則為空陣列"),
+  options: z.array(z.string()).describe("選擇題的選項，依序列出，例如 ['(A) 3', '(B) 5']；數學式同樣用 $...$ 包起來的 LaTeX；沒有選項則為空陣列"),
   keyConcepts: z.array(z.string()).describe("解這題需要的 1～4 個關鍵觀念，繁體中文"),
   multipleAnswers: MultipleAnswers,
   figures: FiguresField,
@@ -65,6 +65,7 @@ const SYSTEM_PROMPT = `你是協助學生整理錯題本的助手。使用者會
 - 題目若標示「多選題」或有多個正確選項，multipleAnswers 設為 true。
 - 若題目部分模糊或被切掉，盡力推測並在不確定處加上（？）。
 - 題目有圖（相圖、座標圖、幾何圖、實驗裝置、表格等）時，在 figures 標出每張圖在照片中的範圍，題目文字裡只放［圖 10］這類簡短標記。
+- 數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1+2x_2$、$y=\\log_2 x$、$y=2^x$），不要出現 x_1、2^x 這種純文字寫法。
 - 分類用繁體中文（台灣用語）。同一科目的名稱請保持一致，例如一律用「數學」而不是「算數」。`;
 
 let client: Anthropic | null = null;
@@ -192,7 +193,7 @@ export async function solveQuestion(q: {
     max_tokens: 16000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
-    system: "你是細心的老師，負責替學生的錯題寫出正確答案與解析。請自己完整算過再作答，用繁體中文（台灣用語）。",
+    system: "你是細心的老師，負責替學生的錯題寫出正確答案與解析。請自己完整算過再作答，用繁體中文（台灣用語）。數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1$、$2^x$、$\\log_2 x$）。",
     output_config: { format: zodOutputFormat(SolutionSchema) },
     messages: [{ role: "user", content }],
   });
