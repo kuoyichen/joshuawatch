@@ -5,6 +5,8 @@ import { useState } from "react";
 import type { WrongQuestion } from "@/lib/types";
 import { hasAnswer, isChoiceCorrect, normalizeAnswer, withReview } from "@/lib/review-logic";
 import { MathText } from "@/components/MathText";
+import { OptionFigures, optionText, useSplitFigures } from "@/components/QuestionFigures";
+import { hasOptionFigures } from "@/lib/figures";
 
 export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
@@ -56,8 +58,13 @@ export function AnswerForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
-  // 每次出題都把選項打亂（作答紀錄仍用原本的索引，批改不受影響）
-  const [order] = useState(() => shuffledOrder(q.options.length));
+  // 每次出題都把選項打亂（作答紀錄仍用原本的索引，批改不受影響）。
+  // 選項是從考卷截下來的圖時，圖上印著原本的 (A)(B)，所以保持原順序，標號才會對得上
+  const [order] = useState(() =>
+    hasOptionFigures(q) ? q.options.map((_, i) => i) : shuffledOrder(q.options.length),
+  );
+  // 選項自己的圖（例如每個選項各一張座標圖）縮小附在該選項旁邊
+  const { byOption } = useSplitFigures(q);
 
   function toggle(i: number) {
     if (result) return;
@@ -150,7 +157,14 @@ export function AnswerForm({
                         </svg>
                       )}
                     </span>
-                    <span className="flex-1"><MathText text={`${displayLabel(pos)} ${stripLabel(o)}`} /></span>
+                    {byOption[i]?.length ? (
+                      <span className="flex-1 flex items-start gap-3 min-w-0">
+                        <span className="shrink-0"><MathText text={`${displayLabel(pos)} ${optionText(stripLabel(o), true)}`.trim()} /></span>
+                        <OptionFigures q={q} figures={byOption[i]} />
+                      </span>
+                    ) : (
+                      <span className="flex-1"><MathText text={`${displayLabel(pos)} ${stripLabel(o)}`} /></span>
+                    )}
                   </button>
                 </li>
               );
@@ -195,7 +209,9 @@ export function AnswerForm({
               <span className="font-semibold">正確答案：</span>
               <MathText
                 text={order
-                  .map((i, pos) => (correctSet.has(i) ? `${displayLabel(pos)} ${stripLabel(q.options[i])}` : null))
+                  .map((i, pos) =>
+                    correctSet.has(i) ? `${displayLabel(pos)} ${optionText(stripLabel(q.options[i]), !!byOption[i]?.length)}`.trim() : null,
+                  )
                   .filter(Boolean)
                   .join("　")}
               />
