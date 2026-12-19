@@ -30,10 +30,16 @@ const FiguresField = z
           width: z.number().describe("圖的寬度，0～1000"),
           height: z.number().describe("圖的高度，0～1000"),
         })
-        .describe("圖在照片中的範圍（以照片寬高為 1000 的比例座標），要完整包含整張圖、座標軸、標示與圖說"),
+        .describe(
+          "圖在照片中的範圍（以照片寬高為 1000 的比例座標），要完整包含整張圖、座標軸與圖上的標示；選項的圖不要框進選項標號 (A)(B) 本身",
+        ),
+      option: z
+        .number()
+        .int()
+        .describe("這張圖如果是某個選項自己的圖（例如每個選項各是一張座標圖），填該選項在 options 中的索引（從 0 開始）；題目本身的圖填 -1"),
     }),
   )
-  .describe("題目中的圖、表、示意圖、座標圖等（不含選項文字）；沒有圖則為空陣列");
+  .describe("題目中的圖、表、示意圖、座標圖等，包含各選項自己的圖（每個選項的圖分開標）；沒有圖則為空陣列");
 
 const RecognitionSchema = z.object({
   subject: z
@@ -65,6 +71,7 @@ const SYSTEM_PROMPT = `你是協助學生整理錯題本的助手。使用者會
 - 題目若標示「多選題」或有多個正確選項，multipleAnswers 設為 true。
 - 若題目部分模糊或被切掉，盡力推測並在不確定處加上（？）。
 - 題目有圖（相圖、座標圖、幾何圖、實驗裝置、表格等）時，在 figures 標出每張圖在照片中的範圍，題目文字裡只放［圖 10］這類簡短標記。
+- 若選項本身是圖（例如 (A)～(E) 各是一張座標圖），每個選項的圖各自標一個 figure，option 填該選項的索引；該選項文字寫成「(A) ［圖］」即可。
 - 數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1+2x_2$、$y=\\log_2 x$、$y=2^x$），不要出現 x_1、2^x 這種純文字寫法。
 - 分類用繁體中文（台灣用語）。同一科目的名稱請保持一致，例如一律用「數學」而不是「算數」。`;
 
@@ -128,24 +135,31 @@ export async function recognizeQuestion(
   return response.parsed_output;
 }
 
-export type Figure = { label: string; box: { x: number; y: number; w: number; h: number } };
+export type Figure = { label: string; box: { x: number; y: number; w: number; h: number }; option: number };
 
 /** 把模型回傳的 0～1000 座標換成 0～1 的比例，並往外留一點邊、夾在照片範圍內。 */
 export function normalizeFigures(raw: z.infer<typeof FiguresField>): Figure[] {
-  const PAD = 0.02;
   return raw
-    .map(({ label, box }) => {
+    .map(({ label, box, option }) => {
+      // 選項的圖靠得很近，留邊少一點，才不會截到隔壁選項的標號
+      const PAD = option >= 0 ? 0.008 : 0.02;
       const x0 = Math.max(0, box.x / 1000 - PAD);
       const y0 = Math.max(0, box.y / 1000 - PAD);
       const x1 = Math.min(1, (box.x + box.width) / 1000 + PAD);
       const y1 = Math.min(1, (box.y + box.height) / 1000 + PAD);
-      return { label, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+      return { label, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, option: option >= 0 ? option : -1 };
     })
     .filter((f) => f.box.w > 0.03 && f.box.h > 0.03);
 }
 
 /** 舊錯題補找圖：只回傳圖的位置，不重新辨識題目。 */
-export async function detectFigures(image: { base64: string; mediaType: ImageMediaType }): Promise<Figure[]> {
+export async function detectFigures(
+  image: { base64: string; mediaType: ImageMediaType },
+  options: string[] = [],
+): Promise<Figure[]> {
+  const optionText = options.length
+    ? `\n這題的選項（索引從 0 開始）：\n${options.map((o, i) => `${i}: ${o}`).join("\n")}\n選項本身是圖時，每個選項的圖分開標，option 填該選項的索引。`
+    : "";
   const response = await anthropic().beta.messages.parse({
     model: MODEL,
     max_tokens: 4000,
@@ -158,7 +172,7 @@ export async function detectFigures(image: { base64: string; mediaType: ImageMed
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } },
-          { type: "text", text: "請標出這張照片裡每張圖的範圍；只有文字沒有圖就回傳空陣列。" },
+          { type: "text", text: `請標出這張照片裡每張圖的範圍；只有文字沒有圖就回傳空陣列。${optionText}` },
         ],
       },
     ],

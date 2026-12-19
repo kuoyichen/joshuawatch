@@ -1,6 +1,16 @@
+"use client";
+
 import type { WrongQuestion } from "@/lib/types";
 import { MathText } from "@/components/MathText";
-import { QuestionFigures, hasFigureMark, imageSrc, shortenFigureText } from "@/components/QuestionFigures";
+import {
+  OptionFigures,
+  QuestionFigures,
+  hasFigureMark,
+  imageSrc,
+  optionText,
+  shortenFigureText,
+  useSplitFigures,
+} from "@/components/QuestionFigures";
 
 export function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("zh-TW", {
@@ -33,6 +43,7 @@ export function QuestionBody({
 }) {
   // 圖會直接顯示，題目文字裡冗長的圖片描述縮成［圖 10］
   const text = hasFigureMark(q.questionText) ? shortenFigureText(q.questionText) : q.questionText;
+  const { byOption } = useSplitFigures(q);
   return (
     <div className="space-y-3">
       <p className="whitespace-pre-wrap leading-relaxed text-[17px]"><MathText text={text} /></p>
@@ -40,8 +51,9 @@ export function QuestionBody({
       {showOptions && q.options.length > 0 && (
         <ul className="space-y-1">
           {q.options.map((o, i) => (
-            <li key={i} className="px-3 py-2 rounded-lg border border-slate-200">
-              <MathText text={o} />
+            <li key={i} className="px-3 py-2 rounded-lg border border-slate-200 flex items-start gap-3">
+              <span className="shrink-0"><MathText text={optionText(o, byOption[i].length > 0)} /></span>
+              <OptionFigures q={q} figures={byOption[i]} />
             </li>
           ))}
         </ul>
