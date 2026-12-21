@@ -9,7 +9,7 @@ import { AnswerForm } from "@/components/AnswerForm";
 import { useQuestions, upsertCachedQuestion } from "@/lib/question-cache";
 import { inProject, pickForReview } from "@/lib/review-logic";
 import { useProjects } from "@/lib/project-cache";
-import { recordSessionAnswer, useTodaySession } from "@/lib/review-session";
+import { recordSessionAnswer, useTodayEntries } from "@/lib/review-session";
 import { DailyReport } from "@/components/DailyReport";
 import { isDue, stageOf, STAGE_LABELS, STAGE_TIPS, TOTAL_STAGES } from "@/lib/schedule";
 
@@ -20,7 +20,7 @@ function Review() {
   const projectName = useProjects()?.find((p) => p.id === project)?.name ?? (project === "none" ? "未分類" : "");
   const mode = params.get("mode") === "all" ? "all" : "due";
   const { questions: all, error } = useQuestions();
-  const session = useTodaySession();
+  const session = useTodayEntries(all);
   // 目前這題（挑題當下的內容，作答後不會跟著變）；undefined 表示還沒挑，null 表示沒有題目
   const [q, setQ] = useState<WrongQuestion | null | undefined>(undefined);
   const [round, setRound] = useState(0);
