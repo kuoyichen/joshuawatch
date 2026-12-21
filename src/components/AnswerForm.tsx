@@ -19,7 +19,7 @@ const LABEL_RE = /^\s*(?:[(（]\s*(?:[A-HＡ-Ｈa-h]|[1-9１-９])\s*[)）]|[A-H
 function displayLabel(pos: number) {
   return `(${String.fromCharCode(65 + pos)})`;
 }
-function stripLabel(text: string) {
+export function stripLabel(text: string) {
   return text.replace(LABEL_RE, "");
 }
 
@@ -46,10 +46,13 @@ interface Result {
 export function AnswerForm({
   q,
   onGraded,
+  onAnswered,
   onNext,
 }: {
   q: WrongQuestion;
   onGraded?: (updated: WrongQuestion) => void;
+  /** 批改結果出來時呼叫（answer 是學生作答的文字，給成果報告用）。 */
+  onAnswered?: (correct: boolean, answer: string) => void;
   onNext: () => void;
 }) {
   const multi = isMulti(q);
@@ -79,6 +82,12 @@ export function AnswerForm({
 
     // 已經有標準答案、而且可以直接比對時（選擇題、或填的答案和標準答案一字不差），
     // 先在手機上立刻顯示結果，紀錄在背景存到伺服器
+    const answer = q.options.length
+      ? order
+          .filter((i) => selected.includes(i))
+          .map((i) => optionText(stripLabel(q.options[i]), !!byOption[i]?.length))
+          .join("　")
+      : text.trim();
     let instant: boolean | null = null;
     if (hasAnswer(q)) {
       if (q.options.length) instant = isChoiceCorrect(q, selected);
@@ -88,6 +97,7 @@ export function AnswerForm({
       const local = withReview(q, instant);
       setResult({ correct: instant, feedback: "", question: local });
       onGraded?.(local);
+      onAnswered?.(instant, answer);
     }
 
     try {
@@ -100,6 +110,7 @@ export function AnswerForm({
       if (!res.ok) throw new Error(data.error || "批改失敗");
       setResult(data);
       onGraded?.(data.question);
+      if (data.correct !== instant) onAnswered?.(data.correct, answer);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "批改失敗";
       setError(instant !== null ? `作答紀錄沒有存到（${msg}），請稍後再試一次` : msg);
