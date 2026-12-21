@@ -5,11 +5,11 @@ import { useQuestions } from "@/lib/question-cache";
 import { isDue, STAGE_LABELS, STAGE_TIPS } from "@/lib/schedule";
 import { NotifyToggle } from "@/components/NotifyToggle";
 import { useProjects } from "@/lib/project-cache";
-import { useTodaySession } from "@/lib/review-session";
+import { useTodayEntries } from "@/lib/review-session";
 
 export default function Home() {
   const { questions, error } = useQuestions();
-  const session = useTodaySession();
+  const session = useTodayEntries(questions);
 
   const due = questions?.filter((q) => isDue(q)) ?? [];
   const mastered = questions?.filter((q) => q.mastered).length ?? 0;

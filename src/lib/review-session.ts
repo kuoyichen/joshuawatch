@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { startOfTaipeiDay } from "./schedule";
+import type { WrongQuestion } from "./types";
 
 /**
  * 今天「每日複習」的作答紀錄，存在手機的 localStorage（以台灣時間的日期分開），
@@ -79,6 +80,19 @@ export function useTodaySession(): SessionEntry[] {
     () => read(todayKey()),
     () => EMPTY,
   );
+}
+
+/**
+ * 今天的作答紀錄；手機上沒有紀錄時（例如這個功能上線前就複習完、或換了一台裝置），
+ * 改用伺服器上每題「最後一次作答」是今天的結果補上（沒有記到當時填的答案）。
+ */
+export function useTodayEntries(questions: WrongQuestion[] | null): SessionEntry[] {
+  const session = useTodaySession();
+  if (session.length > 0 || !questions) return session;
+  const today = todayKey();
+  return questions
+    .filter((q) => q.lastReviewedAt && q.lastResult && todayKey(Date.parse(q.lastReviewedAt)) === today)
+    .map((q) => ({ id: q.id, correct: q.lastResult === "correct", answer: "", at: q.lastReviewedAt! }));
 }
 
 /** 報告內容依作答結果而定；作答有變（例如多複習了幾題）就要重新產生。 */

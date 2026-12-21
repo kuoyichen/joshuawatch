@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useQuestions } from "@/lib/question-cache";
-import { useTodaySession } from "@/lib/review-session";
+import { useTodayEntries } from "@/lib/review-session";
 import { DailyReport } from "@/components/DailyReport";
 
 export default function ReportPage() {
   const { questions, error } = useQuestions();
-  const session = useTodaySession();
+  const session = useTodayEntries(questions);
 
   return (
     <div className="space-y-6 pt-6">
