@@ -9,6 +9,8 @@ import { AnswerForm } from "@/components/AnswerForm";
 import { useQuestions, upsertCachedQuestion } from "@/lib/question-cache";
 import { inProject, pickForReview } from "@/lib/review-logic";
 import { useProjects } from "@/lib/project-cache";
+import { recordSessionAnswer, useTodaySession } from "@/lib/review-session";
+import { DailyReport } from "@/components/DailyReport";
 import { isDue, stageOf, STAGE_LABELS, STAGE_TIPS, TOTAL_STAGES } from "@/lib/schedule";
 
 function Review() {
@@ -18,6 +20,7 @@ function Review() {
   const projectName = useProjects()?.find((p) => p.id === project)?.name ?? (project === "none" ? "未分類" : "");
   const mode = params.get("mode") === "all" ? "all" : "due";
   const { questions: all, error } = useQuestions();
+  const session = useTodaySession();
   // 目前這題（挑題當下的內容，作答後不會跟著變）；undefined 表示還沒挑，null 表示沒有題目
   const [q, setQ] = useState<WrongQuestion | null | undefined>(undefined);
   const [round, setRound] = useState(0);
@@ -80,9 +83,14 @@ function Review() {
 
       {error && <p className="text-rose-600">{error}</p>}
 
+      {!loading && !q && mode !== "all" && session.length > 0 && all && (
+        <div className="pt-4">
+          <DailyReport entries={session} questions={all} />
+        </div>
+      )}
+
       {!loading && !q && (
-        <div className="py-16 text-center space-y-4">
-          <p className="text-4xl"></p>
+        <div className={`${mode !== "all" && session.length > 0 ? "pt-4 pb-8" : "py-16"} text-center space-y-4`}>
           <p>{mode === "all" ? "這個範圍還沒有錯題。" : "今天的複習都完成了！"}</p>
           <div className="flex flex-wrap justify-center gap-2">
             {mode !== "all" && (
@@ -143,6 +151,7 @@ function Review() {
             key={`${q.id}-${round}`}
             q={q}
             onGraded={upsertCachedQuestion}
+            onAnswered={mode === "all" ? undefined : (correct, answer) => recordSessionAnswer({ id: q.id, correct, answer })}
             onNext={() => loadNext(q.id)}
           />
           <button

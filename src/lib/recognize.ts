@@ -244,3 +244,75 @@ export async function gradeTextAnswer(q: {
   if (!response.parsed_output) throw new Error("無法批改這個答案");
   return response.parsed_output;
 }
+
+const ReportSchema = z.object({
+  overview: z.string().describe("今天複習的整體總結，2～3 句，語氣溫暖具體，點出最需要注意的地方"),
+  toFix: z
+    .array(
+      z.object({
+        id: z.string().describe("答錯那題的 id（照原樣填）"),
+        misconception: z.string().describe("從學生選的／寫的答案推測他可能誤會的觀念，一句話，例如「你可能把…當成…」"),
+        keyPoint: z.string().describe("正確的觀念重點，1～2 句，讓學生一看就懂"),
+        tip: z.string().describe("下次遇到類似題目怎麼避免再錯，一句具體的小技巧或檢查步驟"),
+      }),
+    )
+    .describe("每一題答錯的題目各一筆"),
+  toReinforce: z
+    .array(
+      z.object({
+        concept: z.string().describe("答對的題目用到的觀念名稱（相近的合併）"),
+        point: z.string().describe("用一句話重述這個觀念的核心，幫助記牢"),
+        extension: z.string().describe("一句延伸：容易混淆的地方、變化題型或相關公式，讓觀念更穩固"),
+      }),
+    )
+    .describe("答對題目的觀念，1～6 筆"),
+});
+export type DailyReport = z.infer<typeof ReportSchema>;
+
+/** 每日複習結束後的成果報告：對答錯的觀念重新提醒，並加固已答對的觀念。 */
+export async function generateDailyReport(
+  items: {
+    id: string;
+    subject: string;
+    topic: string;
+    questionText: string;
+    options: string[];
+    answerText: string;
+    explanation: string;
+    keyConcepts: string[];
+    correct: boolean;
+    studentAnswer: string;
+  }[],
+): Promise<DailyReport> {
+  const body = items
+    .map((q, n) =>
+      [
+        `### 第 ${n + 1} 題（id: ${q.id}）${q.correct ? "答對" : "答錯"}`,
+        `科目／單元：${q.subject}／${q.topic}`,
+        `題目：${q.questionText}`,
+        q.options.length ? `選項：\n${q.options.join("\n")}` : "",
+        `標準答案：${q.answerText}`,
+        `學生作答：${q.studentAnswer || "（未記錄）"}`,
+        q.explanation ? `解析：${q.explanation}` : "",
+        q.keyConcepts.length ? `相關觀念：${q.keyConcepts.join("、")}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    )
+    .join("\n\n");
+
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 8000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system:
+      "你是學生的家教老師。學生剛做完今天的錯題複習，請寫一份簡短的成果報告：答錯的題目要點出可能的錯誤觀念並重新提醒正確觀念；答對的題目要幫他把觀念再加固一次。用繁體中文（台灣用語），句子短、具體、不說空話。數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1$、$2^x$、$\\log_2 x$）。",
+    output_config: { effort: "low", format: zodOutputFormat(ReportSchema) },
+    messages: [{ role: "user", content: `今天複習了 ${items.length} 題：\n\n${body}` }],
+  });
+  if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error("無法產生成果報告");
+  const ids = new Set(items.filter((q) => !q.correct).map((q) => q.id));
+  const out = response.parsed_output;
+  return { ...out, toFix: out.toFix.filter((x) => ids.has(x.id)) };
+}
