@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { del } from "@vercel/blob";
 import { deleteQuestion, getQuestion, saveQuestion } from "@/lib/store";
+import { isSameAnswer } from "@/lib/review-logic";
 
 export async function GET(_req: NextRequest, ctx: RouteContext<"/api/questions/[id]">) {
   const { id } = await ctx.params;
@@ -33,6 +34,9 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
   if (typeof body.multipleAnswers === "boolean") updated.multipleAnswers = body.multipleAnswers;
   if (typeof body.answerText === "string") updated.answerText = body.answerText.trim();
   if (typeof body.explanation === "string") updated.explanation = body.explanation.trim();
+  // 答案改了但詳解沒有跟著改，就標記詳解是舊的；自己改寫詳解則視為已更新
+  if ((updated.explanation ?? "") !== (q.explanation ?? "")) updated.explanationStale = false;
+  else if (updated.explanation && !isSameAnswer(q, updated)) updated.explanationStale = true;
   await saveQuestion(updated);
   return NextResponse.json({ question: updated });
 }

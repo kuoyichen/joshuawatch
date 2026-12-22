@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
             q.options.length && q.correctOptions?.length
               ? q.correctOptions.map((i) => q.options[i]).join("　")
               : (q.answerText ?? ""),
-          explanation: q.explanation ?? "",
+          explanation: q.explanationStale ? "" : (q.explanation ?? ""), // 依舊答案寫的詳解不能拿來當依據
           keyConcepts: q.keyConcepts,
           correct: Boolean(it.correct),
           studentAnswer: String(it.answer ?? "").slice(0, 2000),

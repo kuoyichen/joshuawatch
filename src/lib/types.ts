@@ -31,6 +31,7 @@ export interface WrongQuestion {
   correctOptions?: number[]; // 選擇題正確選項的索引（從 0 開始）
   answerText?: string; // 非選擇題的標準答案
   explanation?: string; // 解析
+  explanationStale?: boolean; // 答案改過、但解析還是依舊答案寫的
   note: string; // 使用者備註
   projectId?: string | null; // 使用者自訂的專案（例如「第二次段考」）；沒有則為未分類
   // 複習紀錄

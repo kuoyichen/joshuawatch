@@ -178,6 +178,10 @@ export async function detectFigures(
   return normalizeFigures(response.parsed_output.figures);
 }
 
+// 複習時選項會打亂並重新標 (A)(B)(C)，詳解若寫「選 (D)」會和畫面對不上
+const OPTION_REFERENCE_RULE =
+  "解析提到選項時，直接引用選項的內容（例如「『…』這個選項」），不要用 (A)、(B)、(1) 等代號，因為選項順序會打亂；只有選項本身是圖、沒有文字可引用時才用原本的代號。";
+
 /** 替還沒有答案的錯題補上正確答案與解析（新增後在背景執行，舊錯題則在第一次作答時執行）。 */
 export async function solveQuestion(q: {
   questionText: string;
@@ -204,7 +208,8 @@ export async function solveQuestion(q: {
     max_tokens: 16000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
-    system: "你是細心的老師，負責替學生的錯題寫出正確答案與解析。請自己完整算過再作答，用繁體中文（台灣用語）。數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1$、$2^x$、$\\log_2 x$）。",
+    system: "你是細心的老師，負責替學生的錯題寫出正確答案與解析。請自己完整算過再作答，用繁體中文（台灣用語）。數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1$、$2^x$、$\\log_2 x$）。" +
+      OPTION_REFERENCE_RULE,
     output_config: { format: zodOutputFormat(SolutionSchema) },
     messages: [{ role: "user", content }],
   });
@@ -213,6 +218,46 @@ export async function solveQuestion(q: {
     throw new Error("無法取得這題的答案");
   }
   return cleanOptions(response.parsed_output, q.options.length);
+}
+
+const ExplanationSchema = z.object({ explanation: AnswerFields.explanation });
+
+/** 以已確定的正確答案（使用者可能改正過）重新寫詳解，不重新判斷答案。 */
+export async function explainAnswer(
+  q: { questionText: string; options: string[]; correctOptions?: number[]; answerText?: string },
+  image?: { base64: string; mediaType: ImageMediaType },
+): Promise<string> {
+  const correct = q.correctOptions ?? [];
+  const answer = q.options.length ? correct.map((i) => q.options[i]).join("\n") : (q.answerText ?? "");
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (image) {
+    content.push({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } });
+  }
+  content.push({
+    type: "text",
+    text: [
+      "請為這一題寫詳解。照片僅供參考（上面學生的作答通常是錯的）。",
+      `題目：${q.questionText}`,
+      q.options.length ? `選項：\n${q.options.join("\n")}` : "（非選擇題）",
+      `已確認的正確答案：\n${answer}`,
+    ].join("\n"),
+  });
+
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system:
+      "你是細心的老師，負責替學生的錯題寫詳解。題目附的正確答案是學生對照過解答後確認的，請以它為準，說明為什麼是這個答案；選擇題也說明其他選項為什麼不對。用繁體中文（台灣用語）。數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1$、$2^x$、$\\log_2 x$）。如果仔細推導後確實得不到這個答案，不要硬湊理由，請在詳解開頭提醒學生再核對一次答案，並說明你的推導。" +
+      OPTION_REFERENCE_RULE,
+    output_config: { format: zodOutputFormat(ExplanationSchema) },
+    messages: [{ role: "user", content }],
+  });
+
+  const explanation = response.parsed_output?.explanation.trim();
+  if (response.stop_reason === "refusal" || !explanation) throw new Error("無法產生這題的詳解");
+  return explanation;
 }
 
 const GradeSchema = z.object({
