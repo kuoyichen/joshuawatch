@@ -7,6 +7,15 @@ export function hasAnswer(q: WrongQuestion): boolean {
   return q.options.length > 0 ? (q.correctOptions?.length ?? 0) > 0 : Boolean(q.answerText?.trim());
 }
 
+/** 兩份資料的正確答案是否相同（選擇題比正確選項，其他題型比答案文字）。 */
+export function isSameAnswer(a: WrongQuestion, b: WrongQuestion): boolean {
+  if (b.options.length > 0) {
+    const key = (q: WrongQuestion) => [...(q.correctOptions ?? [])].sort((x, y) => x - y).join(",");
+    return key(a) === key(b);
+  }
+  return (a.answerText ?? "").trim() === (b.answerText ?? "").trim();
+}
+
 export const normalizeAnswer = (s: string) =>
   s
     .normalize("NFKC")

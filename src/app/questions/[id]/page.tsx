@@ -34,6 +34,9 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
   const projects = useProjects();
   const [solving, setSolving] = useState(false);
   const [error, setError] = useState("");
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [explaining, setExplaining] = useState(false);
+  const [explainError, setExplainError] = useState("");
 
   useEffect(() => {
     fetch(`/api/questions/${id}`)
@@ -47,6 +50,8 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
 
   function startEdit() {
     if (!q) return;
+    const multi = isMulti(q);
+    const correct = q.correctOptions ?? [];
     setForm({
       subject: q.subject,
       topic: q.topic,
@@ -55,8 +60,9 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
       note: q.note,
       answerText: q.answerText ?? "",
       explanation: q.explanation ?? "",
-      correctOptions: q.correctOptions ?? [],
-      multipleAnswers: isMulti(q),
+      // 單選題卻存了兩個以上的答案（以前改答案時舊的沒取消），請使用者重新選一個
+      correctOptions: !multi && correct.length > 1 ? [] : correct,
+      multipleAnswers: multi,
     });
     setEditing(true);
   }
@@ -72,6 +78,8 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
     setQ(updated);
     upsertCachedQuestion(updated);
     setEditing(false);
+    // 答案改過、詳解還是舊的：直接展開，讓「重新生成詳解」看得到
+    if (updated.explanationStale) setShowAnswer(true);
   }
 
   async function solve() {
@@ -85,6 +93,22 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
     upsertCachedQuestion(data.question);
   }
 
+  async function explain() {
+    setExplaining(true);
+    setExplainError("");
+    try {
+      const res = await fetch(`/api/questions/${id}/explain`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "重新生成詳解失敗");
+      setQ(data.question);
+      upsertCachedQuestion(data.question);
+    } catch (e) {
+      setExplainError(e instanceof Error ? e.message : "重新生成詳解失敗");
+    } finally {
+      setExplaining(false);
+    }
+  }
+
   async function remove() {
     if (!confirm("確定要刪除這題錯題嗎？")) return;
     const res = await fetch(`/api/questions/${id}`, { method: "DELETE" });
@@ -95,6 +119,10 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
 
   if (error) return <p className="text-rose-600">{error}</p>;
   if (!q) return <p className="text-slate-500">載入中…</p>;
+
+  // 原本有答案的選擇題不能存成沒有答案，否則系統會重新解題、蓋掉改正過的答案
+  const missingCorrect =
+    q.options.length > 0 && (q.correctOptions?.length ?? 0) > 0 && form.correctOptions.length === 0;
 
   return (
     <div className="space-y-4">
@@ -126,13 +154,28 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
             </select>
           </label>
           {q.answerText || q.correctOptions?.length ? (
-            <details className="rounded-xl bg-slate-50 p-3 text-sm">
+            <details
+              open={showAnswer}
+              onToggle={(e) => setShowAnswer(e.currentTarget.open)}
+              className="rounded-xl bg-slate-50 p-3 text-sm"
+            >
               <summary className="cursor-pointer font-semibold">查看正確答案與解析</summary>
               <p className="mt-2">
                 <span className="font-semibold">正確答案：</span>
                 <MathText text={q.answerText || q.correctOptions?.map((i) => q.options[i]).join("、")} />
               </p>
               {q.explanation && <p className="mt-2 whitespace-pre-wrap leading-relaxed"><MathText text={q.explanation} /></p>}
+              {q.explanationStale && !explaining && (
+                <p className="mt-3 text-slate-500">答案已經改過，上面的詳解還是依照舊答案寫的。</p>
+              )}
+              {explainError && <p className="mt-3 text-rose-600">{explainError}</p>}
+              <button
+                onClick={explain}
+                disabled={explaining}
+                className="mt-3 w-full rounded-xl border border-slate-300 bg-white py-2 disabled:opacity-50"
+              >
+                {explaining ? "詳解生成中…" : q.explanation ? "重新生成詳解" : "生成詳解"}
+              </button>
             </details>
           ) : (
             <button onClick={solve} disabled={solving} className="text-sm text-slate-900 underline">
@@ -198,28 +241,39 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
                 <input
                   type="checkbox"
                   checked={form.multipleAnswers}
-                  onChange={(e) => setForm({ ...form, multipleAnswers: e.target.checked })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      multipleAnswers: e.target.checked,
+                      correctOptions:
+                        !e.target.checked && form.correctOptions.length > 1 ? [] : form.correctOptions,
+                    })
+                  }
                 />
                 多選題
               </label>
               {q.options.map((o, i) => (
                 <label key={i} className="flex items-start gap-2 py-1">
                   <input
-                    type="checkbox"
+                    type={form.multipleAnswers ? "checkbox" : "radio"}
                     className="mt-1"
                     checked={form.correctOptions.includes(i)}
                     onChange={(e) =>
                       setForm({
                         ...form,
-                        correctOptions: e.target.checked
-                          ? [...form.correctOptions, i]
-                          : form.correctOptions.filter((x) => x !== i),
+                        // 單選題選了新的答案，舊的就自動取消
+                        correctOptions: !form.multipleAnswers
+                          ? [i]
+                          : e.target.checked
+                            ? [...form.correctOptions, i]
+                            : form.correctOptions.filter((x) => x !== i),
                       })
                     }
                   />
                   <span><MathText text={o} /></span>
                 </label>
               ))}
+              {missingCorrect && <p className="text-xs text-rose-600">請選擇正確選項</p>}
             </fieldset>
           ) : (
             <label className="block">
@@ -261,7 +315,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
                       }
                     : form,
                 )
-              } className="flex-1 py-2 rounded-xl bg-slate-900 text-white">
+              } disabled={missingCorrect} className="flex-1 py-2 rounded-xl bg-slate-900 text-white disabled:opacity-50">
               儲存
             </button>
             <button onClick={() => setEditing(false)} className="flex-1 py-2 rounded-xl border border-slate-300">
