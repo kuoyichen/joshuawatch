@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import ReactCrop, { type Crop, type PercentCrop, type PixelCrop } from "react-image-crop";
+import type { PercentCrop } from "react-image-crop";
 import type { WrongQuestion } from "@/lib/types";
 import { upsertCachedQuestion } from "@/lib/question-cache";
 import { QuestionBody, Tags } from "@/components/QuestionView";
 import { ProjectPicker } from "@/components/ProjectPicker";
+import { PhotoCropper } from "@/components/PhotoCropper";
 
 const MAX_SIDE = 2000; // 上傳前縮小，避免超過大小限制
 const CONCURRENCY = 3; // 同時辨識的題數
@@ -23,14 +24,12 @@ interface Selection {
   question?: WrongQuestion;
 }
 
-async function cropToBlob(img: HTMLImageElement, crop: PixelCrop): Promise<Blob> {
-  // crop 是以畫面上顯示的尺寸計算，要換算回原始像素
-  const scaleX = img.naturalWidth / img.width;
-  const scaleY = img.naturalHeight / img.height;
-  const sx = crop.x * scaleX;
-  const sy = crop.y * scaleY;
-  const sw = crop.width * scaleX;
-  const sh = crop.height * scaleY;
+async function cropToBlob(img: HTMLImageElement, crop: PercentCrop): Promise<Blob> {
+  // crop 是百分比，直接換算成原始像素，不受畫面縮放影響
+  const sx = (crop.x / 100) * img.naturalWidth;
+  const sy = (crop.y / 100) * img.naturalHeight;
+  const sw = (crop.width / 100) * img.naturalWidth;
+  const sh = (crop.height / 100) * img.naturalHeight;
   const ratio = Math.min(1, MAX_SIDE / Math.max(sw, sh));
 
   const canvas = document.createElement("canvas");
@@ -54,8 +53,7 @@ export default function AddPage() {
   const nextKey = useRef(1);
 
   const [src, setSrc] = useState<string | null>(null);
-  const [crop, setCrop] = useState<Crop>();
-  const [pixelCrop, setPixelCrop] = useState<PixelCrop>();
+  const [crop, setCrop] = useState<PercentCrop>();
   const [subject, setSubject] = useState("");
   const [note, setNote] = useState("");
   const [projectId, setProjectId] = useState("");
@@ -73,7 +71,6 @@ export default function AddPage() {
     if (src) URL.revokeObjectURL(src);
     setSrc(URL.createObjectURL(file));
     setCrop(undefined);
-    setPixelCrop(undefined);
     // 換新照片時，清掉還沒儲存的框選
     setItems((list) => list.filter((it) => it.status === "done"));
     setError("");
@@ -81,33 +78,24 @@ export default function AddPage() {
 
   function onImageLoad() {
     // 預設框選中間偏上的區域，方便直接調整
-    const img = imgRef.current!;
     setCrop({ unit: "%", x: 5, y: 5, width: 90, height: 30 });
-    setPixelCrop({ unit: "px", x: img.width * 0.05, y: img.height * 0.05, width: img.width * 0.9, height: img.height * 0.3 });
+  }
+
+  async function makeSelection(img: HTMLImageElement, pct: PercentCrop): Promise<Selection> {
+    const blob = await cropToBlob(img, pct);
+    return { key: nextKey.current++, pct, blob, preview: URL.createObjectURL(blob), status: "pending" };
   }
 
   async function addSelection() {
-    if (!imgRef.current || !pixelCrop?.width || !pixelCrop?.height || !crop) {
+    if (!imgRef.current || !crop?.width || !crop.height) {
       setError("請先拖曳框出一題");
       return;
     }
     setError("");
-    const img = imgRef.current;
-    const blob = await cropToBlob(img, pixelCrop);
-    const pct: PercentCrop = {
-      unit: "%",
-      x: (pixelCrop.x / img.width) * 100,
-      y: (pixelCrop.y / img.height) * 100,
-      width: (pixelCrop.width / img.width) * 100,
-      height: (pixelCrop.height / img.height) * 100,
-    };
-    setItems((list) => [
-      ...list,
-      { key: nextKey.current++, pct, blob, preview: URL.createObjectURL(blob), status: "pending" },
-    ]);
+    const added = await makeSelection(imgRef.current, crop);
+    setItems((list) => [...list, added]);
     // 清掉目前的框，讓使用者直接在照片上拖曳下一題
     setCrop(undefined);
-    setPixelCrop(undefined);
   }
 
   function removeItem(key: number) {
@@ -139,25 +127,10 @@ export default function AddPage() {
   async function saveAll() {
     // 若目前還有一個框沒按「加入」，一併加入
     let queue = items.filter((it) => it.status === "pending" || it.status === "error");
-    if (crop && pixelCrop?.width && pixelCrop?.height && imgRef.current) {
-      const blob = await cropToBlob(imgRef.current, pixelCrop);
-      const img = imgRef.current;
-      const extra: Selection = {
-        key: nextKey.current++,
-        pct: {
-          unit: "%",
-          x: (pixelCrop.x / img.width) * 100,
-          y: (pixelCrop.y / img.height) * 100,
-          width: (pixelCrop.width / img.width) * 100,
-          height: (pixelCrop.height / img.height) * 100,
-        },
-        blob,
-        preview: URL.createObjectURL(blob),
-        status: "pending",
-      };
+    if (crop?.width && crop.height && imgRef.current) {
+      const extra = await makeSelection(imgRef.current, crop);
       setItems((list) => [...list, extra]);
       setCrop(undefined);
-      setPixelCrop(undefined);
       queue = [...queue, extra];
     }
     if (queue.length === 0) {
@@ -178,9 +151,12 @@ export default function AddPage() {
   const numbered = items.map((it, idx) => ({ ...it, no: idx + 1 }));
   const onPhoto = numbered.filter((it) => it.status !== "done");
   const waiting = items.filter((it) => it.status === "pending" || it.status === "error").length;
-  const hasCurrent = Boolean(crop && pixelCrop?.width && pixelCrop?.height);
+  const hasCurrent = Boolean(crop?.width && crop.height);
   const toSave = waiting + (hasCurrent ? 1 : 0);
-  const done = numbered.filter((it) => it.status === "done" && it.question);
+  // 最新儲存的排在最上面
+  const done = numbered
+    .filter((it) => it.status === "done" && it.question)
+    .sort((a, b) => b.question!.createdAt.localeCompare(a.question!.createdAt) || b.key - a.key);
 
   return (
     <div className="space-y-4">
@@ -207,42 +183,29 @@ export default function AddPage() {
       {src && (
         <>
           <ol className="text-sm text-slate-600 list-decimal pl-5 space-y-0.5">
-            <li>拖曳框線框住<b>一題</b>（題目加選項），按「加入這題」。</li>
+            <li>用一指拖曳框線框住<b>一題</b>（題目加選項），按「加入這題」。</li>
             <li>在照片其他地方拖曳，框下一題，重複加入。</li>
             <li>全部框好後按「儲存全部」，每題會分別辨識。</li>
           </ol>
 
-          <div className="rounded-xl overflow-hidden border border-slate-300 bg-slate-200 touch-none">
-            <ReactCrop
-              crop={crop}
-              onChange={(px, pct) => {
-                setCrop(pct);
-                setPixelCrop(px);
-              }}
-              ruleOfThirds={false}
-            >
-              <div className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img ref={imgRef} src={src} alt="考卷照片" onLoad={onImageLoad} className="max-w-full block" />
-                {onPhoto.map((it) => (
-                  <div
-                    key={it.key}
-                    className={`absolute pointer-events-none border ${it.status === "error" ? "border-rose-500 bg-rose-500/10" : "border-emerald-500 bg-emerald-500/15"}`}
-                    style={{
-                      left: `${it.pct.x}%`,
-                      top: `${it.pct.y}%`,
-                      width: `${it.pct.width}%`,
-                      height: `${it.pct.height}%`,
-                    }}
-                  >
-                    <span className="absolute -top-0 -left-0 bg-slate-900 text-white text-xs font-bold px-1.5 py-0.5 rounded-br">
-                      {it.no}
-                    </span>
-                  </div>
-                ))}
+          <PhotoCropper key={src} src={src} crop={crop} onChange={setCrop} onLoad={onImageLoad} imgRef={imgRef}>
+            {onPhoto.map((it) => (
+              <div
+                key={it.key}
+                className={`absolute pointer-events-none border ${it.status === "error" ? "border-rose-500 bg-rose-500/10" : "border-emerald-500 bg-emerald-500/15"}`}
+                style={{
+                  left: `${it.pct.x}%`,
+                  top: `${it.pct.y}%`,
+                  width: `${it.pct.width}%`,
+                  height: `${it.pct.height}%`,
+                }}
+              >
+                <span className="absolute -top-0 -left-0 bg-slate-900 text-white text-xs font-bold px-1.5 py-0.5 rounded-br">
+                  {it.no}
+                </span>
               </div>
-            </ReactCrop>
-          </div>
+            ))}
+          </PhotoCropper>
 
           <button
             onClick={addSelection}
@@ -274,7 +237,8 @@ export default function AddPage() {
                         className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-700 text-white text-xs"
                         aria-label="移除"
                       >
-                                              </button>
+                        ✕
+                      </button>
                     )}
                   </li>
                 ))}
