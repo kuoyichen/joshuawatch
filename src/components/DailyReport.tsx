@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { WrongQuestion } from "@/lib/types";
 import { MathText } from "@/components/MathText";
 import { optionText, shortenFigureText, hasFigureMark } from "@/components/QuestionFigures";
-import { stripLabel } from "@/components/AnswerForm";
+import { labeledOption } from "@/lib/options";
 import {
   type AiReport,
   type SessionEntry,
@@ -16,7 +16,7 @@ import {
 
 function correctAnswer(q: WrongQuestion) {
   if (q.options.length && q.correctOptions?.length) {
-    return q.correctOptions.map((i) => optionText(stripLabel(q.options[i] ?? ""), true)).join("　");
+    return q.correctOptions.map((i) => optionText(labeledOption(q.options[i] ?? "", i), true)).join("　");
   }
   return q.answerText ?? "";
 }

@@ -47,8 +47,3 @@ export function splitFigures(options: string[], figures: Fig[]): { main: Fig[]; 
 export function needsFigureDetect(q: Pick<WrongQuestion, "figures" | "questionText" | "options">): boolean {
   return q.figures === undefined && (hasFigureMark(q.questionText) || q.options.some(hasFigureMark));
 }
-
-/** 選項本身是圖（考卷上印著 (A)(B)… 的小圖）。 */
-export function hasOptionFigures(q: Pick<WrongQuestion, "figures" | "options">): boolean {
-  return q.options.some(hasFigureMark) || !!q.figures?.some((f) => (f.option ?? -1) >= 0);
-}

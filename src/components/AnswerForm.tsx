@@ -6,34 +6,10 @@ import type { WrongQuestion } from "@/lib/types";
 import { hasAnswer, isChoiceCorrect, normalizeAnswer, withReview } from "@/lib/review-logic";
 import { MathText } from "@/components/MathText";
 import { OptionFigures, optionText, useSplitFigures } from "@/components/QuestionFigures";
-import { hasOptionFigures } from "@/lib/figures";
+import { labeledOption } from "@/lib/options";
 
 export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
-}
-
-// 選項開頭原本的標號：(A)、（B）、(1)、A.、① 等
-const LABEL_RE = /^\s*(?:[(（]\s*(?:[A-HＡ-Ｈa-h]|[1-9１-９])\s*[)）]|[A-HＡ-Ｈ]\s*[.．、:：]|[①-⑨])\s*/;
-
-/** 打亂順序後依顯示位置重新標 (A)(B)(C)…，原本的標號拿掉，看起來才是正常順序。 */
-function displayLabel(pos: number) {
-  return `(${String.fromCharCode(65 + pos)})`;
-}
-export function stripLabel(text: string) {
-  return text.replace(LABEL_RE, "");
-}
-
-/** 回傳打亂後的選項索引；三個以上選項時避免剛好和原本順序一樣。 */
-function shuffledOrder(n: number): number[] {
-  const order = Array.from({ length: n }, (_, i) => i);
-  for (let tries = 0; tries < 5; tries++) {
-    for (let i = n - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    if (n < 3 || order.some((v, i) => v !== i)) break;
-  }
-  return order;
 }
 
 interface Result {
@@ -61,13 +37,9 @@ export function AnswerForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
-  // 每次出題都把選項打亂（作答紀錄仍用原本的索引，批改不受影響）。
-  // 選項是從考卷截下來的圖時，圖上印著原本的 (A)(B)，所以保持原順序，標號才會對得上
-  const [order] = useState(() =>
-    hasOptionFigures(q) ? q.options.map((_, i) => i) : shuffledOrder(q.options.length),
-  );
   // 選項自己的圖（例如每個選項各一張座標圖）縮小附在該選項旁邊
   const { byOption } = useSplitFigures(q);
+  const shownOption = (i: number) => optionText(labeledOption(q.options[i], i), !!byOption[i]?.length);
 
   function toggle(i: number) {
     if (result) return;
@@ -83,9 +55,10 @@ export function AnswerForm({
     // 已經有標準答案、而且可以直接比對時（選擇題、或填的答案和標準答案一字不差），
     // 先在手機上立刻顯示結果，紀錄在背景存到伺服器
     const answer = q.options.length
-      ? order
+      ? q.options
+          .map((_, i) => i)
           .filter((i) => selected.includes(i))
-          .map((i) => optionText(stripLabel(q.options[i]), !!byOption[i]?.length))
+          .map(shownOption)
           .join("　")
       : text.trim();
     let instant: boolean | null = null;
@@ -129,8 +102,7 @@ export function AnswerForm({
         <>
           <p className="text-sm text-slate-500">{multi ? "多選題：勾選所有正確的選項" : "單選題：選一個答案"}</p>
           <ul className="space-y-2">
-            {order.map((i, pos) => {
-              const o = q.options[i];
+            {q.options.map((_, i) => {
               const picked = selected.includes(i);
               const isCorrect = correctSet.has(i);
               // 批改後四種狀態：答對（有選且正確）、選錯（有選但錯）、漏選（沒選但正確）、其他
@@ -170,11 +142,11 @@ export function AnswerForm({
                     </span>
                     {byOption[i]?.length ? (
                       <span className="flex-1 flex items-start gap-3 min-w-0">
-                        <span className="shrink-0"><MathText text={`${displayLabel(pos)} ${optionText(stripLabel(o), true)}`.trim()} /></span>
+                        <span className="shrink-0"><MathText text={shownOption(i)} /></span>
                         <OptionFigures q={q} figures={byOption[i]} />
                       </span>
                     ) : (
-                      <span className="flex-1"><MathText text={`${displayLabel(pos)} ${stripLabel(o)}`} /></span>
+                      <span className="flex-1"><MathText text={shownOption(i)} /></span>
                     )}
                   </button>
                 </li>
@@ -215,15 +187,13 @@ export function AnswerForm({
           </div>
           {result.feedback && <p className="text-sm text-slate-600">{result.feedback}</p>}
           {q.options.length > 0 && correctSet.size > 0 ? (
-            // 選擇題用畫面上（打亂後）的標號顯示正確答案，才不會和原本的 (A)(B) 搞混
             <p>
               <span className="font-semibold">正確答案：</span>
               <MathText
-                text={order
-                  .map((i, pos) =>
-                    correctSet.has(i) ? `${displayLabel(pos)} ${optionText(stripLabel(q.options[i]), !!byOption[i]?.length)}`.trim() : null,
-                  )
-                  .filter(Boolean)
+                text={q.options
+                  .map((_, i) => i)
+                  .filter((i) => correctSet.has(i))
+                  .map(shownOption)
                   .join("　")}
               />
             </p>

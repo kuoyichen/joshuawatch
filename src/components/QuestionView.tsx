@@ -1,6 +1,7 @@
 "use client";
 
 import type { WrongQuestion } from "@/lib/types";
+import { labeledOption } from "@/lib/options";
 import { MathText } from "@/components/MathText";
 import {
   OptionFigures,
@@ -52,7 +53,7 @@ export function QuestionBody({
         <ul className="space-y-1">
           {q.options.map((o, i) => (
             <li key={i} className="px-3 py-2 rounded-lg border border-slate-200 flex items-start gap-3">
-              <span className="shrink-0"><MathText text={optionText(o, byOption[i].length > 0)} /></span>
+              <span className="shrink-0"><MathText text={optionText(labeledOption(o, i), byOption[i].length > 0)} /></span>
               <OptionFigures q={q} figures={byOption[i]} />
             </li>
           ))}
