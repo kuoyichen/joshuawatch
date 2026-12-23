@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { labeledOption } from "./options";
 
 const MODEL = "claude-sonnet-5-5";
 
@@ -178,9 +179,9 @@ export async function detectFigures(
   return normalizeFigures(response.parsed_output.figures);
 }
 
-// 複習時選項會打亂並重新標 (A)(B)(C)，詳解若寫「選 (D)」會和畫面對不上
+// 複習畫面沿用考卷上的選項順序和代號，詳解也用同一套代號
 const OPTION_REFERENCE_RULE =
-  "解析提到選項時，直接引用選項的內容（例如「『…』這個選項」），不要用 (A)、(B)、(1) 等代號，因為選項順序會打亂；只有選項本身是圖、沒有文字可引用時才用原本的代號。";
+  "解析提到選項時，一律用題目給的原本代號（例如 (A)、(1)），第一次提到時附上選項內容，不要自己重新編號或調換順序。";
 
 /** 替還沒有答案的錯題補上正確答案與解析（新增後在背景執行，舊錯題則在第一次作答時執行）。 */
 export async function solveQuestion(q: {
@@ -189,7 +190,7 @@ export async function solveQuestion(q: {
   image?: { base64: string; mediaType: ImageMediaType };
 }): Promise<Solution> {
   const optionsText = q.options.length
-    ? `\n選項（索引從 0 開始）：\n${q.options.map((o, i) => `${i}: ${o}`).join("\n")}`
+    ? `\n選項（索引從 0 開始）：\n${q.options.map((o, i) => `${i}: ${labeledOption(o, i)}`).join("\n")}`
     : "\n（非選擇題）";
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (q.image) {
@@ -228,7 +229,7 @@ export async function explainAnswer(
   image?: { base64: string; mediaType: ImageMediaType },
 ): Promise<string> {
   const correct = q.correctOptions ?? [];
-  const answer = q.options.length ? correct.map((i) => q.options[i]).join("\n") : (q.answerText ?? "");
+  const answer = q.options.length ? correct.map((i) => labeledOption(q.options[i], i)).join("\n") : (q.answerText ?? "");
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (image) {
     content.push({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } });
@@ -238,7 +239,7 @@ export async function explainAnswer(
     text: [
       "請為這一題寫詳解。照片僅供參考（上面學生的作答通常是錯的）。",
       `題目：${q.questionText}`,
-      q.options.length ? `選項：\n${q.options.join("\n")}` : "（非選擇題）",
+      q.options.length ? `選項：\n${q.options.map(labeledOption).join("\n")}` : "（非選擇題）",
       `已確認的正確答案：\n${answer}`,
     ].join("\n"),
   });
@@ -335,7 +336,7 @@ export async function generateDailyReport(
         `### 第 ${n + 1} 題（id: ${q.id}）${q.correct ? "答對" : "答錯"}`,
         `科目／單元：${q.subject}／${q.topic}`,
         `題目：${q.questionText}`,
-        q.options.length ? `選項：\n${q.options.join("\n")}` : "",
+        q.options.length ? `選項：\n${q.options.map(labeledOption).join("\n")}` : "",
         `標準答案：${q.answerText}`,
         `學生作答：${q.studentAnswer || "（未記錄）"}`,
         q.explanation ? `解析：${q.explanation}` : "",
