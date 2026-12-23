@@ -237,7 +237,8 @@ export default function AddPage() {
                         className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-700 text-white text-xs"
                         aria-label="移除"
                       >
-                                              </button>
+                        ✕
+                      </button>
                     )}
                   </li>
                 ))}
