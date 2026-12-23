@@ -16,9 +16,11 @@ interface Result {
   correct: boolean;
   feedback: string;
   question: WrongQuestion;
+  /** 沒有作答，按「觀念會了，直接算答對」記下的結果。 */
+  selfMarked?: boolean;
 }
 
-/** 作答區：選擇題勾選選項，非選擇題填寫答案；提交後顯示批改結果與解析。 */
+/** 作答區：選擇題勾選選項，非選擇題填寫答案；提交後顯示批改結果與解析。也可以不作答，直接算答對。 */
 export function AnswerForm({
   q,
   onGraded,
@@ -87,6 +89,38 @@ export function AnswerForm({
     } catch (e) {
       const msg = e instanceof Error ? e.message : "批改失敗";
       setError(instant !== null ? `作答紀錄沒有存到（${msg}），請稍後再試一次` : msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 觀念已經會了、不想花時間算完：不用作答，直接記為答對，並顯示答案和解析供核對。 */
+  async function markCorrect() {
+    const picked = selected;
+    const local = withReview(q, true);
+    setBusy(true);
+    setError("");
+    setSelected(q.correctOptions ?? []); // 正確選項用「答對」的綠框顯示
+    setResult({ correct: true, feedback: "", question: local, selfMarked: true });
+    onGraded?.(local);
+    try {
+      const res = await fetch(`/api/questions/${q.id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ result: "correct" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "儲存失敗");
+      setSelected(data.question.correctOptions ?? []);
+      setResult({ correct: true, feedback: "", question: data.question, selfMarked: true });
+      onGraded?.(data.question);
+      onAnswered?.(true, "觀念會了，直接算答對（沒有作答）");
+    } catch (e) {
+      // 沒存到就還原成未作答，讓學生可以再按一次
+      setSelected(picked);
+      setResult(null);
+      onGraded?.(q);
+      setError(`沒有存到（${e instanceof Error ? e.message : "儲存失敗"}），請再按一次`);
     } finally {
       setBusy(false);
     }
@@ -171,19 +205,29 @@ export function AnswerForm({
       {error && <p className="text-rose-600 text-sm">{error}</p>}
 
       {!result ? (
-        <button
-          onClick={submit}
-          disabled={!canSubmit || busy}
-          className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium disabled:opacity-50"
-        >
-          {busy ? "批改中…" : "提交答案"}
-        </button>
+        <div className="space-y-2">
+          <button
+            onClick={submit}
+            disabled={!canSubmit || busy}
+            className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium disabled:opacity-50"
+          >
+            {busy ? "批改中…" : "提交答案"}
+          </button>
+          <button
+            type="button"
+            onClick={markCorrect}
+            disabled={busy}
+            className="w-full py-3 rounded-xl border border-slate-300 disabled:opacity-50"
+          >
+            觀念會了，直接算答對
+          </button>
+        </div>
       ) : (
         <div className="space-y-3">
           <div
             className={`rounded-xl p-4 text-center text-xl font-bold ${result.correct ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
           >
-            {result.correct ? "答對了！" : "答錯了"}
+            {result.selfMarked ? "已算答對" : result.correct ? "答對了！" : "答錯了"}
           </div>
           {result.feedback && <p className="text-sm text-slate-600">{result.feedback}</p>}
           {q.options.length > 0 && correctSet.size > 0 ? (
