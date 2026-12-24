@@ -13,6 +13,7 @@ import {
   saveCachedReport,
   sessionSignature,
 } from "@/lib/review-session";
+import { apiUrl, questionHref } from "@/lib/site";
 
 function correctAnswer(q: WrongQuestion) {
   if (q.options.length && q.correctOptions?.length) {
@@ -51,7 +52,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
     const cached = loadCachedReport(signature);
     const request = cached
       ? Promise.resolve(cached)
-      : fetch("/api/report", {
+      : fetch(apiUrl("/api/report"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ items: rows.map((r) => ({ id: r.e.id, correct: r.e.correct, answer: r.e.answer })) }),
@@ -176,7 +177,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
           <ul className="text-xs text-slate-400 space-y-1">
             {right.map(({ q }) => (
               <li key={q.id}>
-                <Link href={`/questions/${q.id}`} className="line-clamp-1">
+                <Link href={questionHref(q.id)} className="line-clamp-1">
                   ✓ <MathText text={questionPreview(q)} />
                 </Link>
               </li>

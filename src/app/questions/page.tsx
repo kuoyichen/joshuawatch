@@ -9,6 +9,7 @@ import { inProject } from "@/lib/review-logic";
 import { Tags, formatDateTime } from "@/components/QuestionView";
 import { Chip, ProjectPicker } from "@/components/ProjectPicker";
 import { MathText } from "@/components/MathText";
+import { apiUrl, questionHref } from "@/lib/site";
 
 export default function QuestionsPage() {
   const { questions: all, error } = useQuestions();
@@ -41,7 +42,7 @@ export default function QuestionsPage() {
     const ids = [...selected];
     const results = await Promise.all(
       ids.map((id) =>
-        fetch(`/api/questions/${id}`, {
+        fetch(apiUrl(`/api/questions/${id}`), {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ projectId: moveTo || null }),
@@ -233,7 +234,7 @@ export default function QuestionsPage() {
                       />
                     )}
                     <Link
-                      href={`/questions/${q.id}`}
+                      href={questionHref(q.id)}
                       onClick={(e) => {
                         if (selecting) {
                           e.preventDefault();

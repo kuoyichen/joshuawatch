@@ -8,6 +8,7 @@ import { upsertCachedQuestion } from "@/lib/question-cache";
 import { QuestionBody, Tags } from "@/components/QuestionView";
 import { ProjectPicker } from "@/components/ProjectPicker";
 import { PhotoCropper } from "@/components/PhotoCropper";
+import { apiUrl, questionHref } from "@/lib/site";
 
 const MAX_SIDE = 2000; // 上傳前縮小，避免超過大小限制
 const CONCURRENCY = 3; // 同時辨識的題數
@@ -114,7 +115,7 @@ export default function AddPage() {
       if (subject.trim()) fd.append("subject", subject.trim());
       if (note.trim()) fd.append("note", note.trim());
       if (projectId) fd.append("projectId", projectId);
-      const res = await fetch("/api/questions", { method: "POST", body: fd });
+      const res = await fetch(apiUrl("/api/questions"), { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `上傳失敗（${res.status}）`);
       update(it.key, { status: "done", question: data.question });
@@ -288,7 +289,7 @@ export default function AddPage() {
           {done.map((it) => (
             <Link
               key={it.key}
-              href={`/questions/${it.question!.id}`}
+              href={questionHref(it.question!.id)}
               className="block border-b border-slate-100 py-4 space-y-2"
             >
               <Tags q={it.question!} />

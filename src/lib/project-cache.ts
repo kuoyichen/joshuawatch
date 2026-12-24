@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Project } from "./types";
 import { refreshQuestions } from "./question-cache";
+import { apiUrl } from "@/lib/site";
 
 /** 專案清單的前端快取（localStorage），作法同錯題清單。 */
 const STORAGE_KEY = "wq:projects:v1";
@@ -30,7 +31,7 @@ function readStored() {
 }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     ...init,
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
   });
