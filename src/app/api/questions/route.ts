@@ -2,13 +2,11 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { normalizeFigures, recognizeQuestion } from "@/lib/recognize";
 import { listQuestions, saveQuestion } from "@/lib/store";
 import { putImage } from "@/lib/blob";
+import { readUpload } from "@/lib/upload";
 import { ensureAnswer } from "@/lib/ensure-answer";
 import type { WrongQuestion } from "@/lib/types";
 
 export const maxDuration = 120;
-
-const ALLOWED = ["image/jpeg", "image/png", "image/webp"] as const;
-type Allowed = (typeof ALLOWED)[number];
 
 export async function GET() {
   try {
@@ -25,28 +23,16 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const form = await req.formData();
-  const image = form.get("image");
   const subjectHint = String(form.get("subject") ?? "").trim();
   const note = String(form.get("note") ?? "").trim();
   const projectId = String(form.get("projectId") ?? "").trim() || null;
 
-  if (!(image instanceof File) || image.size === 0) {
-    return NextResponse.json({ error: "請提供題目圖片" }, { status: 400 });
-  }
-  const mediaType = (image.type || "image/jpeg") as Allowed;
-  if (!ALLOWED.includes(mediaType)) {
-    return NextResponse.json({ error: "只支援 JPEG、PNG、WebP 圖片" }, { status: 400 });
-  }
-  if (image.size > 4 * 1024 * 1024) {
-    return NextResponse.json({ error: "圖片太大（上限 4MB）" }, { status: 413 });
-  }
-
-  const bytes = Buffer.from(await image.arrayBuffer());
+  const upload = await readUpload(form.get("image"));
+  if ("error" in upload) return NextResponse.json({ error: upload.error }, { status: upload.status });
+  const { bytes, base64, mediaType, ext } = upload;
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  const ext = mediaType === "image/png" ? "png" : mediaType === "image/webp" ? "webp" : "jpg";
 
-  const base64 = bytes.toString("base64");
   try {
     const [blob, rec] = await Promise.all([
       putImage(`wrong-questions/${createdAt.slice(0, 10)}/${id}.${ext}`, bytes, mediaType),

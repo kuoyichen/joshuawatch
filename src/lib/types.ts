@@ -45,6 +45,20 @@ export interface WrongQuestion {
   mastered: boolean;
 }
 
+/** 從講義拍下來的觀念重點（觀念寶典）。 */
+export interface Concept {
+  id: string;
+  createdAt: string; // ISO 時間
+  imageUrl: string; // Vercel Blob URL
+  imageAccess?: "public" | "private";
+  subject: string; // 科目，例如 數學
+  topic: string; // 章節／單元，例如 平面向量
+  title: string; // 觀念名稱，例如 二階行列式及其性質
+  content: string; // 觀念內容（數學式為 $ 包起來的 LaTeX）
+  figures: { label: string; box: { x: number; y: number; w: number; h: number } }[]; // 附圖在照片裡的位置（0～1 比例）
+  note: string; // 使用者備註
+}
+
 /** 使用者自訂的專案，用來把錯題分組（例如依考試或科目）。 */
 export interface Project {
   id: string;
