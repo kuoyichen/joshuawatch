@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { WrongQuestion } from "./types";
+import { apiUrl } from "@/lib/site";
 
 /**
  * 前端的錯題清單快取：先顯示上次載入的資料（存在 localStorage），
@@ -44,7 +45,7 @@ function setList(next: WrongQuestion[]) {
 
 /** 向伺服器重新載入（同時間只會發一次請求）。 */
 export function refreshQuestions(): Promise<WrongQuestion[]> {
-  inflight ??= fetch("/api/questions")
+  inflight ??= fetch(apiUrl("/api/questions"))
     .then((r) => (r.ok ? r.json() : r.json().then((d) => Promise.reject(new Error(d.error || "讀取失敗")))))
     .then((d: { questions: WrongQuestion[] }) => {
       loaded = true;

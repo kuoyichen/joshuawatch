@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useQuestions } from "@/lib/question-cache";
 import { isDue, STAGE_LABELS, STAGE_TIPS } from "@/lib/schedule";
+import { IS_PAGES } from "@/lib/site";
 import { NotifyToggle } from "@/components/NotifyToggle";
 import { useProjects } from "@/lib/project-cache";
 import { useTodayEntries } from "@/lib/review-session";
@@ -100,7 +101,8 @@ export default function Home() {
       )}
 
       <section className="space-y-4">
-        <NotifyToggle />
+        {/* 提醒只在正式網站開啟，避免同一台裝置收到兩份通知 */}
+        {!IS_PAGES && <NotifyToggle />}
         <details className="group text-sm">
           <summary className="cursor-pointer list-none flex justify-between text-slate-500">
             複習間隔 <span className="text-slate-300 group-open:rotate-90 transition">›</span>

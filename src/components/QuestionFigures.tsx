@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { WrongQuestion } from "@/lib/types";
 import { upsertCachedQuestion } from "@/lib/question-cache";
 import { FIGURE_MARK_RE, hasFigureMark, needsFigureDetect, splitFigures, stripFigureMarks, type Fig } from "@/lib/figures";
+import { apiUrl } from "@/lib/site";
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -35,7 +36,7 @@ export function useQuestionFigures(q: WrongQuestion): Fig[] | undefined {
   useEffect(() => {
     if (!needs || detected.has(q.id) || inflight.has(q.id)) return;
     inflight.add(q.id);
-    fetch(`/api/questions/${q.id}/figures`, { method: "POST" })
+    fetch(apiUrl(`/api/questions/${q.id}/figures`), { method: "POST" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { question?: WrongQuestion } | null) => {
         if (!d?.question?.figures) return;
@@ -117,7 +118,7 @@ export function optionText(text: string, hasFigure: boolean) {
 
 export function imageSrc(q: WrongQuestion) {
   // public 的圖片直接從 Blob CDN 載入，不用繞經伺服器
-  return q.imageAccess === "public" ? q.imageUrl : `/api/questions/${q.id}/image`;
+  return q.imageAccess === "public" ? q.imageUrl : apiUrl(`/api/questions/${q.id}/image`);
 }
 
 /**

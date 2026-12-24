@@ -26,6 +26,17 @@
    - （選填）`APP_PASSWORD`：網站密碼
 4. 重新部署（Deployments → Redeploy），讓環境變數生效。
 
+## GitHub Pages 備用版
+
+Vercel 每日部署次數用完時，新版網頁可以先用 <https://kuoyichen.github.io/joshuawatch/>。每次合併到 `main`，`.github/workflows/pages.yml` 會自動更新它。
+
+- 第一次使用：repo 的 **Settings → Pages → Source** 選 **GitHub Actions**，再到 **Actions** 重跑一次「GitHub Pages 備用版」。
+- 它只有網頁，題目、照片和辨識都連到 Vercel 上的 API（同一份資料），所以：
+  - Vercel 網站本身停擺時，備用版也無法讀寫題目。
+  - 改到 `src/app/api` 或 `src/proxy.ts` 的更新，仍要等 Vercel 部署才會生效。
+- 沒有複習提醒通知（請在正式網站開啟）；設定了 `APP_PASSWORD` 時無法使用。
+- 本機建置：`scripts/build-pages.sh`，輸出在 `out/`。
+
 ## 本機開發
 
 ```bash

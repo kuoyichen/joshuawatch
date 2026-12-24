@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { apiUrl } from "@/lib/site";
 
 type State = "loading" | "unsupported" | "ios-install" | "denied" | "off" | "on";
 
@@ -27,7 +28,7 @@ function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array) {
 async function ensureSubscribed(fresh = false): Promise<PushSubscription> {
   const reg = await getRegistration();
   await navigator.serviceWorker.ready;
-  const { publicKey } = await (await fetch("/api/push/key")).json();
+  const { publicKey } = await (await fetch(apiUrl("/api/push/key"))).json();
   const key = urlBase64ToUint8Array(publicKey);
   let sub = await reg.pushManager.getSubscription();
   if (sub && (fresh || !sameKey(sub.options?.applicationServerKey, key))) {
@@ -35,7 +36,7 @@ async function ensureSubscribed(fresh = false): Promise<PushSubscription> {
     sub = null;
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  const res = await fetch("/api/push/subscribe", {
+  const res = await fetch(apiUrl("/api/push/subscribe"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(sub),
@@ -45,7 +46,7 @@ async function ensureSubscribed(fresh = false): Promise<PushSubscription> {
 }
 
 async function sendTest(endpoint: string) {
-  const res = await fetch("/api/push/test", {
+  const res = await fetch(apiUrl("/api/push/test"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ endpoint }),
@@ -63,7 +64,7 @@ export function NotifyToggle() {
 
   useEffect(() => {
     if (state !== "on") return;
-    fetch("/api/push/settings")
+    fetch(apiUrl("/api/push/settings"))
       .then((r) => r.json())
       .then((d) => {
         setHours(d.hours ?? []);
@@ -77,7 +78,7 @@ export function NotifyToggle() {
     const next = hours.includes(h) ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b);
     setHours(next);
     try {
-      const res = await fetch("/api/push/settings", {
+      const res = await fetch(apiUrl("/api/push/settings"), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ hours: next }),
@@ -132,7 +133,7 @@ export function NotifyToggle() {
       const reg = await getRegistration();
       const sub = await reg.pushManager.getSubscription();
       if (sub) {
-        await fetch("/api/push/subscribe", {
+        await fetch(apiUrl("/api/push/subscribe"), {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ endpoint: sub.endpoint }),

@@ -7,6 +7,7 @@ import { hasAnswer, isChoiceCorrect, normalizeAnswer, withReview } from "@/lib/r
 import { MathText } from "@/components/MathText";
 import { OptionFigures, optionText, useSplitFigures } from "@/components/QuestionFigures";
 import { labeledOption } from "@/lib/options";
+import { apiUrl, questionHref } from "@/lib/site";
 
 export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
@@ -76,7 +77,7 @@ export function AnswerForm({
     }
 
     try {
-      const res = await fetch(`/api/questions/${q.id}/answer`, {
+      const res = await fetch(apiUrl(`/api/questions/${q.id}/answer`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(q.options.length ? { selected } : { text }),
@@ -104,7 +105,7 @@ export function AnswerForm({
     setResult({ correct: true, feedback: "", question: local, selfMarked: true });
     onGraded?.(local);
     try {
-      const res = await fetch(`/api/questions/${q.id}/review`, {
+      const res = await fetch(apiUrl(`/api/questions/${q.id}/review`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ result: "correct" }),
@@ -258,7 +259,7 @@ export function AnswerForm({
           <button onClick={onNext} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium">
             下一題 →
           </button>
-          <Link href={`/questions/${q.id}`} className="block text-center text-xs text-slate-400 underline">
+          <Link href={questionHref(q.id)} className="block text-center text-xs text-slate-400 underline">
             答案有誤？到詳細頁修改
           </Link>
         </div>
