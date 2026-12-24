@@ -8,7 +8,7 @@ import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
 import { isMulti } from "@/components/AnswerForm";
 import { useProjects } from "@/lib/project-cache";
 import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
-import { MathText } from "@/components/MathText";
+import { hasMath, MathText } from "@/components/MathText";
 
 const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
 
@@ -28,6 +28,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
     note: "",
     answerText: "",
     explanation: "",
+    options: [] as string[],
     correctOptions: [] as number[],
     multipleAnswers: false,
   });
@@ -60,6 +61,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
       note: q.note,
       answerText: q.answerText ?? "",
       explanation: q.explanation ?? "",
+      options: q.options,
       // 單選題卻存了兩個以上的答案（以前改答案時舊的沒取消），請使用者重新選一個
       correctOptions: !multi && correct.length > 1 ? [] : correct,
       multipleAnswers: multi,
@@ -123,6 +125,8 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
   // 原本有答案的選擇題不能存成沒有答案，否則系統會重新解題、蓋掉改正過的答案
   const missingCorrect =
     q.options.length > 0 && (q.correctOptions?.length ?? 0) > 0 && form.correctOptions.length === 0;
+  // 選項不能清成空白（原本就空白的除外，例如選項只有圖）
+  const blankOption = form.options.some((o, i) => !o.trim() && !!q.options[i]?.trim());
 
   return (
     <div className="space-y-4">
@@ -236,7 +240,7 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
           </label>
           {q.options.length > 0 ? (
             <fieldset className="block">
-              <legend>正確選項</legend>
+              <legend>選項（點左邊選正確答案，文字可直接修改）</legend>
               <label className="flex items-center gap-2 text-xs text-slate-500 my-1">
                 <input
                   type="checkbox"
@@ -252,11 +256,12 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
                 />
                 多選題
               </label>
-              {q.options.map((o, i) => (
-                <label key={i} className="flex items-start gap-2 py-1">
+              {form.options.map((o, i) => (
+                <div key={i} className="flex items-start gap-2 py-1">
                   <input
                     type={form.multipleAnswers ? "checkbox" : "radio"}
-                    className="mt-1"
+                    className="mt-3"
+                    aria-label={`選項 ${i + 1} 是正確答案`}
                     checked={form.correctOptions.includes(i)}
                     onChange={(e) =>
                       setForm({
@@ -270,10 +275,30 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
                       })
                     }
                   />
-                  <span><MathText text={o} /></span>
-                </label>
+                  <div className="min-w-0 flex-1">
+                    <textarea
+                      value={o}
+                      rows={1}
+                      aria-label={`選項 ${i + 1} 的文字`}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          // 選項只有一段文字，換行一律當成空白
+                          options: form.options.map((x, j) => (j === i ? e.target.value.replace(/\n/g, " ") : x)),
+                        })
+                      }
+                      className="block field-sizing-content w-full resize-none rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                    {hasMath(o) && (
+                      <p className="mt-1 px-3 text-slate-500">
+                        <MathText text={o} />
+                      </p>
+                    )}
+                  </div>
+                </div>
               ))}
               {missingCorrect && <p className="text-xs text-rose-600">請選擇正確選項</p>}
+              {blankOption && <p className="text-xs text-rose-600">選項文字不能空白</p>}
             </fieldset>
           ) : (
             <label className="block">
@@ -310,12 +335,12 @@ export default function QuestionDetail({ params }: PageProps<"/questions/[id]">)
                         ...form,
                         answerText: [...form.correctOptions]
                           .sort((a, b) => a - b)
-                          .map((i) => q.options[i])
+                          .map((i) => form.options[i].trim())
                           .join("、"),
                       }
                     : form,
                 )
-              } disabled={missingCorrect} className="flex-1 py-2 rounded-xl bg-slate-900 text-white disabled:opacity-50">
+              } disabled={missingCorrect || blankOption} className="flex-1 py-2 rounded-xl bg-slate-900 text-white disabled:opacity-50">
               儲存
             </button>
             <button onClick={() => setEditing(false)} className="flex-1 py-2 rounded-xl border border-slate-300">
