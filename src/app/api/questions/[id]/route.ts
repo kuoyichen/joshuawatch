@@ -24,7 +24,10 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
     if (key === "mastered") updated.mastered = Boolean(body.mastered);
     else updated[key] = String(body[key] ?? "").trim();
   }
-  if (Array.isArray(body.options)) updated.options = body.options.map(String);
+  // 只改選項文字，不增減選項：正確答案和選項的圖都是用索引對應的
+  if (Array.isArray(body.options) && body.options.length === q.options.length) {
+    updated.options = body.options.map((o) => String(o ?? "").trim());
+  }
   if (Array.isArray(body.correctOptions)) {
     updated.correctOptions = [...new Set(body.correctOptions.map(Number))]
       .filter((i) => Number.isInteger(i) && i >= 0 && i < updated.options.length)

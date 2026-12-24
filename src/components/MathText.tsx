@@ -108,6 +108,11 @@ function render(tex: string, display: boolean): string | null {
   }
 }
 
+/** 文字裡有沒有會顯示成數學式的部分 */
+export function hasMath(text: string): boolean {
+  return splitMath(text).some((p) => p.kind === "math" || autoMath(p.value).some((s) => s.kind === "auto"));
+}
+
 /** 顯示可能含 LaTeX 的文字；沒有數學式時就是普通文字 */
 export function MathText({ text }: { text: string | null | undefined }) {
   if (!text) return null;
