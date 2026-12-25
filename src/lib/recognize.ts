@@ -137,9 +137,11 @@ export async function recognizeQuestion(
 export type Figure = { label: string; box: { x: number; y: number; w: number; h: number }; option: number };
 
 /** 把模型回傳的 0～1000 座標換成 0～1 的比例，並往外留一點邊、夾在照片範圍內。 */
-export function normalizeFigures(raw: z.infer<typeof FiguresField>): Figure[] {
+export function normalizeFigures(
+  raw: (Omit<z.infer<typeof FiguresField>[number], "option"> & { option?: number })[],
+): Figure[] {
   return raw
-    .map(({ label, box, option }) => {
+    .map(({ label, box, option = -1 }) => {
       const PAD = 0.02;
       const x0 = Math.max(0, box.x / 1000 - PAD);
       const y0 = Math.max(0, box.y / 1000 - PAD);
@@ -148,6 +150,64 @@ export function normalizeFigures(raw: z.infer<typeof FiguresField>): Figure[] {
       return { label, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, option: option >= 0 ? option : -1 };
     })
     .filter((f) => f.box.w > 0.03 && f.box.h > 0.03);
+}
+
+const ConceptSchema = z.object({
+  subject: RecognitionSchema.shape.subject,
+  topic: z.string().describe("所屬的章節或單元，例如：平面向量、三角函數、現在完成式"),
+  title: z.string().describe("這個觀念的名稱，照講義上的標題寫，不含編號和年份標籤，例如「二階行列式及其性質」；沒有標題就取一個簡短貼切的名稱"),
+  content: z
+    .string()
+    .describe("觀念的完整內容（不含標題），逐字照講義的文字，保留原本的分點編號，每一點換行"),
+  figures: z
+    .array(FiguresField.element.omit({ option: true }))
+    .describe("觀念裡印刷的圖、表格、示意圖、座標圖等；沒有圖則為空陣列"),
+});
+
+const CONCEPT_PROMPT = `你是協助學生整理讀書筆記的助手。使用者會給你一張從講義上框選下來的觀念重點照片。
+請把這個觀念完整、逐字地轉成文字，並判斷它的科目與章節。
+- 只收錄印刷的觀念內容，不要摘要、改寫或自己補充。
+- 忽略學生手寫的字、圈線、底線、螢光筆痕跡，也忽略考試年份標籤、星號和頁碼。
+- 框選範圍邊緣若帶到例題、練習題或其他觀念被切斷的片段，不要收錄。
+- 若部分文字模糊或被切掉，盡力推測並在不確定處加上（？）。
+- 有印刷的附圖或表格時，在 figures 標出每張圖的範圍，內容裡只在對應位置放［圖 1］這類簡短標記，不要用文字描述圖。公式和行列式不算圖，要轉成 LaTeX。
+- 數學式一律寫成以 $ 包起來的 LaTeX，每個式子寫在同一行，例如 $\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix} = ad - bc$、$\\overrightarrow{AB}$。
+- 用繁體中文（台灣用語）分類，同一科目的名稱保持一致，例如一律用「數學」；原文是英文等其他語言時，內容保持原文。`;
+
+/** 辨識講義上的觀念，轉成文字並標出附圖的位置。 */
+export async function recognizeConcept(
+  imageBase64: string,
+  mediaType: ImageMediaType,
+  existing: { subject?: string; topics?: string[] } = {},
+): Promise<z.infer<typeof ConceptSchema>> {
+  const hintText = [
+    existing.subject ? `使用者指定的科目：${existing.subject}` : "",
+    existing.topics?.length ? `已經有的章節（屬於同一章時請用一樣的名稱）：${existing.topics.join("、")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: CONCEPT_PROMPT,
+    output_config: { effort: "low", format: zodOutputFormat(ConceptSchema) },
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
+          { type: "text", text: `請整理這個觀念。${hintText ? `\n${hintText}` : ""}` },
+        ],
+      },
+    ],
+  });
+
+  if (response.stop_reason === "refusal") throw new Error("模型拒絕處理這張圖片");
+  if (!response.parsed_output) throw new Error("無法解析辨識結果");
+  return response.parsed_output;
 }
 
 /** 舊錯題補找圖：只回傳圖的位置，不重新辨識題目。 */

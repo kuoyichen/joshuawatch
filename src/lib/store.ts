@@ -1,5 +1,5 @@
 import { redis } from "./redis";
-import type { Project, WrongQuestion } from "./types";
+import type { Concept, Project, WrongQuestion } from "./types";
 
 const INDEX_KEY = "wq:index"; // sorted set，score = 建立時間
 const itemKey = (id: string) => `wq:item:${id}`;
@@ -51,6 +51,27 @@ export async function deleteProject(id: string): Promise<void> {
   const p = redis().pipeline().hdel(PROJECTS_KEY, id);
   for (const q of qs) p.set(itemKey(q.id), { ...q, projectId: null });
   await p.exec();
+}
+
+// ---- 觀念寶典 ----
+const CONCEPTS_KEY = "wq:concepts"; // hash：id → Concept
+
+/** 所有觀念，最新的在最前面。 */
+export async function listConcepts(): Promise<Concept[]> {
+  const m = await redis().hgetall<Record<string, Concept>>(CONCEPTS_KEY);
+  return Object.values(m ?? {}).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function getConcept(id: string): Promise<Concept | null> {
+  return (await redis().hget<Concept>(CONCEPTS_KEY, id)) ?? null;
+}
+
+export async function saveConcept(c: Concept): Promise<void> {
+  await redis().hset(CONCEPTS_KEY, { [c.id]: c });
+}
+
+export async function deleteConcept(id: string): Promise<void> {
+  await redis().hdel(CONCEPTS_KEY, id);
 }
 
 // 純邏輯放在 review-logic.ts，前端也能直接使用

@@ -1,28 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useRef, useState } from "react";
 import type { PercentCrop } from "react-image-crop";
-import type { WrongQuestion } from "@/lib/types";
+import type { Concept, WrongQuestion } from "@/lib/types";
 import { upsertCachedQuestion } from "@/lib/question-cache";
+import { createConcept } from "@/lib/concept-cache";
+import { ConceptBody } from "@/components/ConceptView";
 import { QuestionBody, Tags } from "@/components/QuestionView";
-import { ProjectPicker } from "@/components/ProjectPicker";
+import { Chip, ProjectPicker } from "@/components/ProjectPicker";
 import { PhotoCropper } from "@/components/PhotoCropper";
 import { apiUrl, questionHref } from "@/lib/site";
 
 const MAX_SIDE = 2000; // 上傳前縮小，避免超過大小限制
 const CONCURRENCY = 3; // 同時辨識的題數
 
+type Kind = "question" | "concept";
 type Status = "pending" | "uploading" | "done" | "error";
 
 interface Selection {
   key: number;
+  kind: Kind; // 框的是錯題還是觀念，同一張照片可以都有
   pct: PercentCrop; // 在照片上的位置（百分比），用來畫編號框
   blob: Blob;
   preview: string;
   status: Status;
   error?: string;
   question?: WrongQuestion;
+  concept?: Concept;
 }
 
 async function cropToBlob(img: HTMLImageElement, crop: PercentCrop): Promise<Blob> {
@@ -48,6 +54,16 @@ async function cropToBlob(img: HTMLImageElement, crop: PercentCrop): Promise<Blo
 }
 
 export default function AddPage() {
+  return (
+    <Suspense>
+      <AddForm />
+    </Suspense>
+  );
+}
+
+function AddForm() {
+  const params = useSearchParams();
+  const [kind, setKind] = useState<Kind>(params.get("type") === "concept" ? "concept" : "question");
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -61,6 +77,8 @@ export default function AddPage() {
   const [items, setItems] = useState<Selection[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const unit = kind === "concept" ? "個觀念" : "題";
 
   const update = (key: number, patch: Partial<Selection>) =>
     setItems((list) => list.map((it) => (it.key === key ? { ...it, ...patch } : it)));
@@ -84,12 +102,12 @@ export default function AddPage() {
 
   async function makeSelection(img: HTMLImageElement, pct: PercentCrop): Promise<Selection> {
     const blob = await cropToBlob(img, pct);
-    return { key: nextKey.current++, pct, blob, preview: URL.createObjectURL(blob), status: "pending" };
+    return { key: nextKey.current++, kind, pct, blob, preview: URL.createObjectURL(blob), status: "pending" };
   }
 
   async function addSelection() {
     if (!imgRef.current || !crop?.width || !crop.height) {
-      setError("請先拖曳框出一題");
+      setError(`請先拖曳框出一${unit}`);
       return;
     }
     setError("");
@@ -111,9 +129,13 @@ export default function AddPage() {
     update(it.key, { status: "uploading", error: undefined });
     try {
       const fd = new FormData();
-      fd.append("image", it.blob, "question.jpg");
+      fd.append("image", it.blob, `${it.kind}.jpg`);
       if (subject.trim()) fd.append("subject", subject.trim());
       if (note.trim()) fd.append("note", note.trim());
+      if (it.kind === "concept") {
+        update(it.key, { status: "done", concept: await createConcept(fd) });
+        return;
+      }
       if (projectId) fd.append("projectId", projectId);
       const res = await fetch(apiUrl("/api/questions"), { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
@@ -135,7 +157,7 @@ export default function AddPage() {
       queue = [...queue, extra];
     }
     if (queue.length === 0) {
-      setError("請先框選至少一題");
+      setError(`請先框選至少一${unit}`);
       return;
     }
     setBusy(true);
@@ -159,9 +181,23 @@ export default function AddPage() {
     .filter((it) => it.status === "done" && it.question)
     .sort((a, b) => b.question!.createdAt.localeCompare(a.question!.createdAt) || b.key - a.key);
 
+  const doneConcepts = numbered.filter((it) => it.concept).reverse();
+  const nameOf = (it: { kind: Kind; no: number }) => (it.kind === "concept" ? `觀念 ${it.no}` : `第 ${it.no} 題`);
+  // 錯題和觀念混在一起存時，數量用「個」
+  const mixed = items.some((it) => (it.status === "pending" || it.status === "error") && it.kind !== kind);
+
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">拍照新增錯題</h1>
+      <h1 className="text-xl font-semibold">{kind === "concept" ? "拍照新增觀念" : "拍照新增錯題"}</h1>
+
+      <div className="flex gap-2 text-sm">
+        <Chip active={kind === "question"} onClick={() => setKind("question")}>
+          錯題
+        </Chip>
+        <Chip active={kind === "concept"} onClick={() => setKind("concept")}>
+          講義觀念
+        </Chip>
+      </div>
 
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
       <input ref={galleryRef} type="file" accept="image/*" hidden onChange={onFile} />
@@ -184,9 +220,9 @@ export default function AddPage() {
       {src && (
         <>
           <ol className="text-sm text-slate-600 list-decimal pl-5 space-y-0.5">
-            <li>用一指拖曳框線框住<b>一題</b>（題目加選項），按「加入這題」。</li>
-            <li>在照片其他地方拖曳，框下一題，重複加入。</li>
-            <li>全部框好後按「儲存全部」，每題會分別辨識。</li>
+            <li>用一指拖曳框線框住<b>一{unit}</b>（{kind === "concept" ? "標題、內容和附圖" : "題目加選項"}），按「加入這{unit}」。</li>
+            <li>在照片其他地方拖曳，框下一{unit}，重複加入。</li>
+            <li>全部框好後按「儲存全部」，每{unit}會分別辨識。</li>
           </ol>
 
           <PhotoCropper key={src} src={src} crop={crop} onChange={setCrop} onLoad={onImageLoad} imgRef={imgRef}>
@@ -213,7 +249,7 @@ export default function AddPage() {
             disabled={!hasCurrent || busy}
             className="w-full py-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-medium disabled:opacity-40"
           >
-            加入這題（第 {items.length + 1} 題）
+            加入這{unit}（{nameOf({ kind, no: items.length + 1 })}）
           </button>
 
           {numbered.some((it) => it.status !== "done") && (
@@ -223,9 +259,9 @@ export default function AddPage() {
                 .map((it) => (
                   <li key={it.key} className="relative rounded-lg border border-slate-200 bg-white p-1">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={it.preview} alt={`第 ${it.no} 題`} className="w-full h-20 object-contain" />
+                    <img src={it.preview} alt={nameOf(it)} className="w-full h-20 object-contain" />
                     <div className="flex items-center justify-between text-xs mt-1 px-0.5">
-                      <span className="font-semibold">第 {it.no} 題</span>
+                      <span className="font-semibold">{nameOf(it)}</span>
                       <span>
                         {it.status === "uploading" && "辨識中…"}
                         {it.status === "error" && <span className="text-rose-600">失敗</span>}
@@ -247,10 +283,12 @@ export default function AddPage() {
           )}
 
           <div className="grid grid-cols-1 gap-3">
-            <div className="text-sm space-y-1">
-              <p>專案（選填）</p>
-              <ProjectPicker value={projectId} onChange={setProjectId} noneLabel="不指定" />
-            </div>
+            {(kind === "question" || mixed) && (
+              <div className="text-sm space-y-1">
+                <p>專案（選填）</p>
+                <ProjectPicker value={projectId} onChange={setProjectId} noneLabel="不指定" />
+              </div>
+            )}
             <label className="text-sm">
               科目（選填，留空自動判斷）
               <input
@@ -261,7 +299,7 @@ export default function AddPage() {
               />
             </label>
             <label className="text-sm">
-              備註（選填，會套用到這次儲存的每一題）
+              備註（選填，會套用到這次儲存的每一{unit}）
               <input
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -276,12 +314,28 @@ export default function AddPage() {
             disabled={busy || toSave === 0}
             className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium disabled:opacity-50"
           >
-            {busy ? "辨識中，請稍候…" : `儲存全部（${toSave} 題）`}
+            {busy ? "辨識中，請稍候…" : `儲存全部（${toSave} ${mixed || kind === "concept" ? "個" : "題"}）`}
           </button>
         </>
       )}
 
       {error && <p className="text-rose-600">{error}</p>}
+
+      {doneConcepts.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between">
+            <h2 className="font-semibold">已新增的觀念（{doneConcepts.length}）</h2>
+            <Link href="/concepts" className="text-sm text-slate-500">
+              看觀念寶典 ›
+            </Link>
+          </div>
+          {doneConcepts.map((it) => (
+            <div key={it.key} className="border-b border-slate-100 py-4">
+              <ConceptBody c={it.concept!} />
+            </div>
+          ))}
+        </section>
+      )}
 
       {done.length > 0 && (
         <section className="space-y-3">
