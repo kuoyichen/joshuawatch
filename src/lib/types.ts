@@ -31,6 +31,12 @@ export interface WrongQuestion {
   correctOptions?: number[]; // 選擇題正確選項的索引（從 0 開始）
   answerText?: string; // 非選擇題的標準答案
   explanation?: string; // 解析
+  // 詳解是從使用者拍的解答照片辨識來的；沒有這欄表示詳解由 AI 生成。附圖位置是在這張照片裡的比例（0～1）
+  explanationPhoto?: {
+    imageUrl: string;
+    imageAccess?: "public" | "private";
+    figures: { label: string; box: { x: number; y: number; w: number; h: number } }[];
+  };
   explanationStale?: boolean; // 答案改過、但解析還是依舊答案寫的
   note: string; // 使用者備註
   projectId?: string | null; // 使用者自訂的專案（例如「第二次段考」）；沒有則為未分類

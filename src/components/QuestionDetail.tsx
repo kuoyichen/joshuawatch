@@ -9,6 +9,10 @@ import { isMulti } from "@/components/AnswerForm";
 import { useProjects } from "@/lib/project-cache";
 import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
 import { hasMath, MathText } from "@/components/MathText";
+import { Explanation } from "@/components/Explanation";
+import { ExplanationPhoto } from "@/components/ExplanationPhoto";
+import { hasAnswer } from "@/lib/review-logic";
+import { labeledOption } from "@/lib/options";
 import { apiUrl } from "@/lib/site";
 
 const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
@@ -39,6 +43,8 @@ export function QuestionDetail({ id }: { id: string }) {
   const [showAnswer, setShowAnswer] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState("");
+  // 拍的詳解上寫的正確選項，和目前存的不一樣時提醒使用者
+  const [photoCorrect, setPhotoCorrect] = useState<number[]>([]);
 
   useEffect(() => {
     fetch(apiUrl(`/api/questions/${id}`))
@@ -96,7 +102,27 @@ export function QuestionDetail({ id }: { id: string }) {
     upsertCachedQuestion(data.question);
   }
 
+  /** 選擇題的標準答案文字，由正確選項組成。 */
+  const answerTextOf = (options: string[], correct: number[]) =>
+    [...correct].sort((a, b) => a - b).map((i) => options[i].trim()).join("、");
+
+  function onPhotoExplained(updated: WrongQuestion, correctOptions: number[]) {
+    setQ(updated);
+    upsertCachedQuestion(updated);
+    setForm((f) => ({ ...f, explanation: updated.explanation ?? "" }));
+    setPhotoCorrect(correctOptions);
+    setExplainError("");
+    setShowAnswer(true);
+  }
+
+  function applyPhotoAnswer() {
+    const multipleAnswers = photoCorrect.length > 1 || (editing ? form.multipleAnswers : isMulti(q!));
+    if (editing) setForm({ ...form, correctOptions: photoCorrect, multipleAnswers });
+    else patch({ correctOptions: photoCorrect, multipleAnswers, answerText: answerTextOf(q!.options, photoCorrect) });
+  }
+
   async function explain() {
+    if (q?.explanationPhoto && !confirm("要用 AI 重新生成的詳解，換掉你拍的詳解嗎？")) return;
     setExplaining(true);
     setExplainError("");
     try {
@@ -105,6 +131,7 @@ export function QuestionDetail({ id }: { id: string }) {
       if (!res.ok) throw new Error(data.error || "重新生成詳解失敗");
       setQ(data.question);
       upsertCachedQuestion(data.question);
+      setPhotoCorrect([]);
     } catch (e) {
       setExplainError(e instanceof Error ? e.message : "重新生成詳解失敗");
     } finally {
@@ -128,6 +155,26 @@ export function QuestionDetail({ id }: { id: string }) {
     q.options.length > 0 && (q.correctOptions?.length ?? 0) > 0 && form.correctOptions.length === 0;
   // 選項不能清成空白（原本就空白的除外，例如選項只有圖）
   const blankOption = form.options.some((o, i) => !o.trim() && !!q.options[i]?.trim());
+
+  const currentCorrect = editing ? form.correctOptions : (q.correctOptions ?? []);
+  const photoDiffers =
+    photoCorrect.length > 0 &&
+    (photoCorrect.length !== currentCorrect.length || photoCorrect.some((i) => !currentCorrect.includes(i)));
+  const photoAnswerNotice = photoDiffers && (
+    <div className="mt-3 space-y-2">
+      <p>
+        你拍的詳解寫的答案是 <MathText text={photoCorrect.map((i) => labeledOption(q.options[i], i)).join("、")} />
+        ，和目前的正確答案不一樣。
+      </p>
+      <button
+        type="button"
+        onClick={applyPhotoAnswer}
+        className="w-full rounded-xl border border-slate-300 bg-white py-2"
+      >
+        把正確答案改成詳解上的
+      </button>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -169,7 +216,12 @@ export function QuestionDetail({ id }: { id: string }) {
                 <span className="font-semibold">正確答案：</span>
                 <MathText text={q.answerText || q.correctOptions?.map((i) => q.options[i]).join("、")} />
               </p>
-              {q.explanation && <p className="mt-2 whitespace-pre-wrap leading-relaxed"><MathText text={q.explanation} /></p>}
+              {q.explanation && (
+                <div className="mt-2 leading-relaxed">
+                  <Explanation q={q} />
+                </div>
+              )}
+              {photoAnswerNotice}
               {q.explanationStale && !explaining && (
                 <p className="mt-3 text-slate-500">答案已經改過，上面的詳解還是依照舊答案寫的。</p>
               )}
@@ -181,6 +233,7 @@ export function QuestionDetail({ id }: { id: string }) {
               >
                 {explaining ? "詳解生成中…" : q.explanation ? "重新生成詳解" : "生成詳解"}
               </button>
+              {hasAnswer(q) && <ExplanationPhoto q={q} disabled={explaining} onDone={onPhotoExplained} />}
             </details>
           ) : (
             <button onClick={solve} disabled={solving} className="text-sm text-slate-900 underline">
@@ -320,6 +373,12 @@ export function QuestionDetail({ id }: { id: string }) {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </label>
+          {hasAnswer(q) && (
+            <div className="-mt-3">
+              <ExplanationPhoto q={q} onDone={onPhotoExplained} />
+              {photoAnswerNotice}
+            </div>
+          )}
           <label className="block">
             備註
             <input
@@ -334,10 +393,7 @@ export function QuestionDetail({ id }: { id: string }) {
                   q.options.length
                     ? {
                         ...form,
-                        answerText: [...form.correctOptions]
-                          .sort((a, b) => a - b)
-                          .map((i) => form.options[i].trim())
-                          .join("、"),
+                        answerText: answerTextOf(form.options, form.correctOptions),
                       }
                     : form,
                 )

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { WrongQuestion } from "@/lib/types";
 import { MathText } from "@/components/MathText";
+import { Explanation } from "@/components/Explanation";
 import { optionText, shortenFigureText, hasFigureMark } from "@/components/QuestionFigures";
 import { labeledOption } from "@/lib/options";
 import {
@@ -141,7 +142,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
                   {q.explanation && (
                     <details className="text-sm">
                       <summary className="cursor-pointer text-slate-500">看解析</summary>
-                      <div className="mt-1 leading-relaxed whitespace-pre-wrap text-slate-700"><MathText text={q.explanation} /></div>
+                      <div className="mt-1 leading-relaxed text-slate-700"><Explanation q={q} /></div>
                     </details>
                   )}
                   <p className="text-xs text-slate-400">明天會再出一次這題。</p>
