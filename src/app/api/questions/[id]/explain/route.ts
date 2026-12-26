@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getQuestion, saveQuestion } from "@/lib/store";
-import { readImage } from "@/lib/blob";
+import { deleteImage, readImage } from "@/lib/blob";
 import { explainAnswer } from "@/lib/recognize";
 import { hasAnswer, isSameAnswer } from "@/lib/review-logic";
 
@@ -21,8 +21,9 @@ export async function POST(_req: NextRequest, ctx: RouteContext<"/api/questions/
     if (!isSameAnswer(q, latest)) {
       return NextResponse.json({ error: "生成期間答案又改過了，請再按一次" }, { status: 409 });
     }
-    const updated = { ...latest, explanation, explanationStale: false };
+    const updated = { ...latest, explanation, explanationStale: false, explanationPhoto: undefined };
     await saveQuestion(updated);
+    if (latest.explanationPhoto) await deleteImage(latest.explanationPhoto.imageUrl);
     return NextResponse.json({ question: updated });
   } catch (err) {
     console.error("重新生成詳解失敗", err);

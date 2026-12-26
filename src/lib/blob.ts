@@ -1,4 +1,4 @@
-import { get, put, type BlobAccessType, type PutBlobResult } from "@vercel/blob";
+import { del, get, put, type BlobAccessType, type PutBlobResult } from "@vercel/blob";
 
 // Blob store 的存取類型需與建立 store 時的設定相同。預設為 private（錯題照片不公開）。
 export const BLOB_ACCESS: BlobAccessType =
@@ -42,5 +42,14 @@ export async function readImage(q: {
   } catch (err) {
     console.error("讀取圖片失敗", err);
     return undefined;
+  }
+}
+
+/** 刪除照片；失敗只留紀錄，不影響已經存好的資料。 */
+export async function deleteImage(url: string): Promise<void> {
+  try {
+    await del(url);
+  } catch (err) {
+    console.error("刪除圖片失敗", err);
   }
 }

@@ -321,6 +321,60 @@ export async function explainAnswer(
   return explanation;
 }
 
+const ExplanationPhotoSchema = z.object({
+  explanation: z
+    .string()
+    .describe("這一題的詳解全文，逐字照書上的文字，保留原本的分點與換行；照片裡沒有這一題的詳解則為空字串"),
+  correctOptions: z
+    .array(z.number().int())
+    .describe("詳解寫明的正確選項在題目 options 中的索引（從 0 開始）；詳解沒有寫明答案、或非選擇題則為空陣列，不要自己解題推測"),
+  figures: z
+    .array(FiguresField.element.omit({ option: true }))
+    .describe("詳解裡印刷的圖、表格、示意圖、座標圖等；沒有圖則為空陣列"),
+});
+
+/** 辨識使用者拍的詳解（解答本、考卷附的解析），照原文轉成文字，不改寫也不解題。 */
+export async function recognizeExplanation(
+  q: { questionText: string; options: string[] },
+  image: { base64: string; mediaType: ImageMediaType },
+): Promise<z.infer<typeof ExplanationPhotoSchema>> {
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: `你是協助學生整理錯題本的助手。使用者會給你一道題目，以及一張拍下這題詳解的照片。
+請把這題的詳解完整、逐字地轉成文字。
+- 照原文抄錄，不要摘要、改寫、補充或自己解題；就算你覺得詳解有誤也照抄。
+- 照片裡若有其他題的詳解，只收錄這一題的；若照片裡只有題目、或明顯是別題的詳解，explanation 回傳空字串。
+- 不要收錄題目本身、頁碼、學生手寫的字和畫記。
+- 若部分文字模糊或被切掉，盡力推測並在不確定處加上（？）。
+- 有印刷的附圖或表格時，在 figures 標出每張圖的範圍，文字裡只在對應位置放［圖 1］這類簡短標記，不要用文字描述圖。公式不算圖，要轉成 LaTeX。
+- 數學式一律寫成以 $ 包起來的 LaTeX，每個式子寫在同一行（例如 $x_1$、$2^x$、$\\frac{16}{5}$）。`,
+    output_config: { effort: "low", format: zodOutputFormat(ExplanationPhotoSchema) },
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } },
+          {
+            type: "text",
+            text: `請抄錄照片裡這一題的詳解。\n題目：${q.questionText}${
+              q.options.length
+                ? `\n選項（索引從 0 開始）：\n${q.options.map((o, i) => `${i}: ${labeledOption(o, i)}`).join("\n")}`
+                : "\n（非選擇題）"
+            }`,
+          },
+        ],
+      },
+    ],
+  });
+
+  if (response.stop_reason === "refusal") throw new Error("模型拒絕處理這張圖片");
+  if (!response.parsed_output) throw new Error("無法解析辨識結果");
+  return cleanOptions(response.parsed_output, q.options.length);
+}
+
 const GradeSchema = z.object({
   correct: z.boolean().describe("學生的答案是否與標準答案等價"),
   feedback: z.string().describe("一兩句繁體中文回饋，說明對或錯在哪裡"),

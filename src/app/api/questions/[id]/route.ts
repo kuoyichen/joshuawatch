@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { del } from "@vercel/blob";
 import { deleteQuestion, getQuestion, saveQuestion } from "@/lib/store";
 import { isSameAnswer } from "@/lib/review-logic";
+import { deleteImage } from "@/lib/blob";
 
 export async function GET(_req: NextRequest, ctx: RouteContext<"/api/questions/[id]">) {
   const { id } = await ctx.params;
@@ -37,10 +37,15 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
   if (typeof body.multipleAnswers === "boolean") updated.multipleAnswers = body.multipleAnswers;
   if (typeof body.answerText === "string") updated.answerText = body.answerText.trim();
   if (typeof body.explanation === "string") updated.explanation = body.explanation.trim();
-  // 答案改了但詳解沒有跟著改，就標記詳解是舊的；自己改寫詳解則視為已更新
+  // 答案改了但詳解沒有跟著改，就標記詳解是舊的；自己改寫詳解則視為已更新。
+  // 自己拍的詳解本來就不是依照系統的答案寫的，改答案不影響它
   if ((updated.explanation ?? "") !== (q.explanation ?? "")) updated.explanationStale = false;
-  else if (updated.explanation && !isSameAnswer(q, updated)) updated.explanationStale = true;
+  else if (updated.explanation && !updated.explanationPhoto && !isSameAnswer(q, updated)) updated.explanationStale = true;
+  // 詳解被清空時，照片和附圖也一起拿掉
+  const removedPhoto = updated.explanation ? undefined : q.explanationPhoto;
+  if (removedPhoto) delete updated.explanationPhoto;
   await saveQuestion(updated);
+  if (removedPhoto) await deleteImage(removedPhoto.imageUrl);
   return NextResponse.json({ question: updated });
 }
 
@@ -49,10 +54,6 @@ export async function DELETE(_req: NextRequest, ctx: RouteContext<"/api/question
   const q = await getQuestion(id);
   if (!q) return NextResponse.json({ error: "找不到這題" }, { status: 404 });
   await deleteQuestion(id);
-  try {
-    await del(q.imageUrl);
-  } catch (err) {
-    console.error("刪除圖片失敗", err);
-  }
+  await Promise.all([q.imageUrl, q.explanationPhoto?.imageUrl].map((url) => url && deleteImage(url)));
   return NextResponse.json({ ok: true });
 }

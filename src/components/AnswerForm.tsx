@@ -7,6 +7,7 @@ import { hasAnswer, isChoiceCorrect, normalizeAnswer, withReview } from "@/lib/r
 import { MathText } from "@/components/MathText";
 import { OptionFigures, optionText, useSplitFigures } from "@/components/QuestionFigures";
 import { labeledOption } from "@/lib/options";
+import { Explanation } from "@/components/Explanation";
 import { apiUrl, questionHref } from "@/lib/site";
 
 export function isMulti(q: WrongQuestion) {
@@ -251,9 +252,9 @@ export function AnswerForm({
             )
           )}
           {graded?.explanation && (
-            <div className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed whitespace-pre-wrap">
+            <div className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed">
               <p className="font-semibold mb-1">解析</p>
-              <MathText text={graded.explanation} />
+              <Explanation q={graded} />
             </div>
           )}
           <button onClick={onNext} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium">
