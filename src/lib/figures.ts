@@ -30,7 +30,7 @@ function guessOption(options: string[], label: string): number {
   );
 }
 
-/** 把圖分成題目本身的圖、以及各選項自己的圖。 */
+/** 把圖分成題目本身的圖、以及各選項自己的圖（包含使用者刪掉的）。 */
 export function splitFigures(options: string[], figures: Fig[]): { main: Fig[]; byOption: Fig[][] } {
   const byOption: Fig[][] = options.map(() => []);
   const main: Fig[] = [];
@@ -41,6 +41,33 @@ export function splitFigures(options: string[], figures: Fig[]): { main: Fig[]; 
     else main.push(f);
   }
   return { main, byOption };
+}
+
+export const isVisible = (f: { hidden?: boolean }) => !f.hidden;
+
+/** 圖被使用者刪掉後，文字裡對應的［圖 3］標記也不再顯示；全部刪掉時所有標記都拿掉。 */
+export function dropHiddenMarks(text: string, figures: { label: string; hidden?: boolean }[]): string {
+  if (!figures.some((f) => f.hidden)) return text;
+  const visible = figures.filter(isVisible);
+  const visibleIds = visible.map((f) => figId(f.label));
+  const hiddenIds = figures.filter((f) => f.hidden).map((f) => figId(f.label));
+  return text
+    .replace(FIGURE_MARK_RE, (mark, inner: string) => {
+      if (visible.length === 0) return "";
+      const id = figId(`圖${inner}`);
+      return id && hiddenIds.includes(id) && !visibleIds.includes(id) ? "" : mark;
+    })
+    .trimEnd();
+}
+
+/** 把 indexes 列出的圖標成刪除，其他的恢復顯示。 */
+export function withHidden<T extends { hidden?: boolean }>(figures: T[], indexes: unknown[]): T[] {
+  return figures.map((f, i) => {
+    const next = { ...f };
+    if (indexes.includes(i)) next.hidden = true;
+    else delete next.hidden;
+    return next;
+  });
 }
 
 /** 舊錯題從來沒找過圖、但文字裡有圖標記時，請伺服器補找一次。已經有的截圖不重找，免得原本對的圖被換掉。 */

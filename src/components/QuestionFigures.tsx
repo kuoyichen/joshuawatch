@@ -1,9 +1,18 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { WrongQuestion } from "@/lib/types";
 import { upsertCachedQuestion } from "@/lib/question-cache";
-import { FIGURE_MARK_RE, hasFigureMark, needsFigureDetect, splitFigures, stripFigureMarks, type Fig } from "@/lib/figures";
+import {
+  FIGURE_MARK_RE,
+  dropHiddenMarks,
+  hasFigureMark,
+  isVisible,
+  needsFigureDetect,
+  splitFigures,
+  stripFigureMarks,
+  type Fig,
+} from "@/lib/figures";
 import { apiUrl } from "@/lib/site";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -51,14 +60,41 @@ export function useQuestionFigures(q: WrongQuestion): Fig[] | undefined {
   return (needs && detected.get(q.id)) || q.figures;
 }
 
-/** 題目本身的圖與各選項自己的圖。 */
+/** 要顯示的題目圖與各選項自己的圖（不含使用者刪掉的）。 */
 export function useSplitFigures(q: WrongQuestion) {
   const figures = useQuestionFigures(q);
-  return { figures, ...splitFigures(q.options, figures ?? []) };
+  const all = splitFigures(q.options, figures ?? []);
+  return {
+    figures,
+    main: all.main.filter(isVisible),
+    byOption: all.byOption.map((list) => list.filter(isVisible)),
+    // 選項有自己的圖（包含已刪掉的）時，選項文字裡的［圖］標記就不用顯示
+    optionHasFigure: all.byOption.map((list) => list.length > 0),
+  };
+}
+
+/** 題目文字：圖會直接顯示，冗長的圖片描述縮成［圖 10］；已刪掉的圖不留標記。 */
+export function questionDisplayText(q: WrongQuestion, figures = q.figures): string {
+  return shortenFigureText(dropHiddenMarks(q.questionText, splitFigures(q.options, figures ?? []).main));
 }
 
 /** 用 CSS 從原始照片中只顯示 box 範圍（不必另外存一張截圖）。small：選項旁的小圖。 */
-export function FigureCrop({ src, box, label, small = false }: { src: string; box: Box; label: string; small?: boolean }) {
+export function FigureCrop({
+  src,
+  box,
+  label,
+  small = false,
+  faded = false,
+  children,
+}: {
+  src: string;
+  box: Box;
+  label: string;
+  small?: boolean;
+  faded?: boolean;
+  /** 疊在圖上的按鈕。 */
+  children?: ReactNode;
+}) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const ratio = size ? (box.w * size.w) / (box.h * size.h) : 4 / 3;
   return (
@@ -90,11 +126,61 @@ export function FigureCrop({ src, box, label, small = false }: { src: string; bo
             left: `${(-box.x / box.w) * 100}%`,
             top: `${(-box.y / box.h) * 100}%`,
             visibility: size ? "visible" : "hidden",
+            opacity: faded ? 0.2 : undefined,
           }}
         />
+        {children}
       </div>
       {label && !small && <figcaption className="text-center text-xs text-slate-400">{label}</figcaption>}
     </figure>
+  );
+}
+
+/** 修改頁的圖：按 ✕ 刪掉不要的圖，儲存前後都可以復原。indexes 是 hidden 用的索引。 */
+export function EditableFigures({
+  src,
+  figures,
+  hidden,
+  onChange,
+  small = false,
+}: {
+  src: string;
+  figures: { index: number; label: string; box: Box }[];
+  hidden: number[];
+  onChange: (hidden: number[]) => void;
+  small?: boolean;
+}) {
+  if (!figures.length) return null;
+  return (
+    <div className={small ? "mt-2 flex flex-wrap gap-2" : "mt-1 grid grid-cols-2 items-start gap-3"}>
+      {figures.map(({ index, label, box }) => {
+        const removed = hidden.includes(index);
+        const name = label || "這張圖";
+        return (
+          <FigureCrop key={index} src={src} box={box} label={label} small={small} faded={removed}>
+            {removed ? (
+              <button
+                type="button"
+                onClick={() => onChange(hidden.filter((i) => i !== index))}
+                aria-label={`復原${name}`}
+                className="absolute inset-0 flex items-center justify-center text-sm text-slate-900 underline"
+              >
+                復原
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onChange([...hidden, index])}
+                aria-label={`刪除${name}`}
+                className="absolute right-1 top-1 h-8 w-8 rounded-full bg-slate-700 text-white"
+              >
+                ✕
+              </button>
+            )}
+          </FigureCrop>
+        );
+      })}
+    </div>
   );
 }
 

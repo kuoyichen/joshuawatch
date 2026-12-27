@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { WrongQuestion } from "@/lib/types";
 import { MathText } from "@/components/MathText";
 import { Explanation } from "@/components/Explanation";
-import { optionText, shortenFigureText, hasFigureMark } from "@/components/QuestionFigures";
+import { optionText, questionDisplayText } from "@/components/QuestionFigures";
 import { labeledOption } from "@/lib/options";
 import {
   type AiReport,
@@ -21,10 +21,6 @@ function correctAnswer(q: WrongQuestion) {
     return q.correctOptions.map((i) => optionText(labeledOption(q.options[i] ?? "", i), true)).join("　");
   }
   return q.answerText ?? "";
-}
-
-function questionPreview(q: WrongQuestion) {
-  return hasFigureMark(q.questionText) ? shortenFigureText(q.questionText) : q.questionText;
 }
 
 /**
@@ -119,7 +115,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
               return (
                 <li key={q.id} className="space-y-2 border-l-2 border-rose-400 pl-3">
                   <p className="text-xs text-slate-400">{[q.subject, q.topic].filter(Boolean).join(" · ")}</p>
-                  <p className="text-[15px] leading-relaxed line-clamp-3"><MathText text={questionPreview(q)} /></p>
+                  <p className="text-[15px] leading-relaxed line-clamp-3"><MathText text={questionDisplayText(q)} /></p>
                   <div className="text-sm space-y-0.5">
                     {e.answer && (
                       <p><span className="text-slate-400">你的答案　</span><span className="text-rose-600"><MathText text={e.answer} /></span></p>
@@ -179,7 +175,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
             {right.map(({ q }) => (
               <li key={q.id}>
                 <Link href={questionHref(q.id)} className="line-clamp-1">
-                  ✓ <MathText text={questionPreview(q)} />
+                  ✓ <MathText text={questionDisplayText(q)} />
                 </Link>
               </li>
             ))}
