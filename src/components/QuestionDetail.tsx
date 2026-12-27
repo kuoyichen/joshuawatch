@@ -9,11 +9,42 @@ import { isMulti } from "@/components/AnswerForm";
 import { useProjects } from "@/lib/project-cache";
 import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
 import { hasMath, MathText } from "@/components/MathText";
-import { Explanation } from "@/components/Explanation";
+import { EditableFigures, imageSrc, useQuestionFigures } from "@/components/QuestionFigures";
+import { splitFigures } from "@/lib/figures";
+import { Explanation, explanationPhotoSrc } from "@/components/Explanation";
 import { ExplanationPhoto } from "@/components/ExplanationPhoto";
 import { hasAnswer } from "@/lib/review-logic";
 import { labeledOption } from "@/lib/options";
 import { apiUrl } from "@/lib/site";
+
+const hiddenIndexes = (figures?: { hidden?: boolean }[]) =>
+  (figures ?? []).flatMap((f, i) => (f.hidden ? [i] : []));
+
+/** 修改頁裡題目本身（option = -1）或某個選項的圖，可以把不要的刪掉。 */
+function EditQuestionFigures({
+  q,
+  option,
+  hidden,
+  onChange,
+}: {
+  q: WrongQuestion;
+  option: number;
+  hidden: number[];
+  onChange: (hidden: number[]) => void;
+}) {
+  const figures = useQuestionFigures(q) ?? [];
+  const { main, byOption } = splitFigures(q.options, figures);
+  const list = (option < 0 ? main : byOption[option]).map((f) => ({ ...f, index: figures.indexOf(f) }));
+  if (!list.length) return null;
+  const edit = <EditableFigures src={imageSrc(q)} figures={list} hidden={hidden} onChange={onChange} small={option >= 0} />;
+  if (option >= 0) return edit;
+  return (
+    <div>
+      題目的圖（按 ✕ 刪掉不要的圖，儲存後生效）
+      {edit}
+    </div>
+  );
+}
 
 const TYPES = ["選擇題", "填充題", "計算題", "是非題", "簡答題", "申論題", "配合題", "其他"];
 
@@ -36,6 +67,9 @@ export function QuestionDetail({ id }: { id: string }) {
     options: [] as string[],
     correctOptions: [] as number[],
     multipleAnswers: false,
+    // 刪掉的圖（在 figures 裡的索引）
+    hiddenFigures: [] as number[],
+    hiddenExplanationFigures: [] as number[],
   });
   const projects = useProjects();
   const [solving, setSolving] = useState(false);
@@ -72,6 +106,8 @@ export function QuestionDetail({ id }: { id: string }) {
       // 單選題卻存了兩個以上的答案（以前改答案時舊的沒取消），請使用者重新選一個
       correctOptions: !multi && correct.length > 1 ? [] : correct,
       multipleAnswers: multi,
+      hiddenFigures: hiddenIndexes(q.figures),
+      hiddenExplanationFigures: hiddenIndexes(q.explanationPhoto?.figures),
     });
     setEditing(true);
   }
@@ -109,7 +145,11 @@ export function QuestionDetail({ id }: { id: string }) {
   function onPhotoExplained(updated: WrongQuestion, correctOptions: number[]) {
     setQ(updated);
     upsertCachedQuestion(updated);
-    setForm((f) => ({ ...f, explanation: updated.explanation ?? "" }));
+    setForm((f) => ({
+      ...f,
+      explanation: updated.explanation ?? "",
+      hiddenExplanationFigures: hiddenIndexes(updated.explanationPhoto?.figures),
+    }));
     setPhotoCorrect(correctOptions);
     setExplainError("");
     setShowAnswer(true);
@@ -292,6 +332,12 @@ export function QuestionDetail({ id }: { id: string }) {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </label>
+          <EditQuestionFigures
+            q={q}
+            option={-1}
+            hidden={form.hiddenFigures}
+            onChange={(hiddenFigures) => setForm({ ...form, hiddenFigures })}
+          />
           {q.options.length > 0 ? (
             <fieldset className="block">
               <legend>選項（點左邊選正確答案，文字可直接修改）</legend>
@@ -348,6 +394,12 @@ export function QuestionDetail({ id }: { id: string }) {
                         <MathText text={o} />
                       </p>
                     )}
+                    <EditQuestionFigures
+                      q={q}
+                      option={i}
+                      hidden={form.hiddenFigures}
+                      onChange={(hiddenFigures) => setForm({ ...form, hiddenFigures })}
+                    />
                   </div>
                 </div>
               ))}
@@ -373,6 +425,17 @@ export function QuestionDetail({ id }: { id: string }) {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </label>
+          {q.explanationPhoto && q.explanationPhoto.figures.length > 0 && (
+            <div>
+              詳解的圖（按 ✕ 刪掉不要的圖，儲存後生效）
+              <EditableFigures
+                src={explanationPhotoSrc(q)}
+                figures={q.explanationPhoto.figures.map((f, index) => ({ ...f, index }))}
+                hidden={form.hiddenExplanationFigures}
+                onChange={(hiddenExplanationFigures) => setForm({ ...form, hiddenExplanationFigures })}
+              />
+            </div>
+          )}
           {hasAnswer(q) && (
             <div className="-mt-3">
               <ExplanationPhoto q={q} onDone={onPhotoExplained} />

@@ -6,10 +6,9 @@ import { MathText } from "@/components/MathText";
 import {
   OptionFigures,
   QuestionFigures,
-  hasFigureMark,
   imageSrc,
   optionText,
-  shortenFigureText,
+  questionDisplayText,
   useSplitFigures,
 } from "@/components/QuestionFigures";
 
@@ -42,9 +41,8 @@ export function QuestionBody({
   showImage?: boolean;
   showOptions?: boolean;
 }) {
-  // 圖會直接顯示，題目文字裡冗長的圖片描述縮成［圖 10］
-  const text = hasFigureMark(q.questionText) ? shortenFigureText(q.questionText) : q.questionText;
-  const { byOption } = useSplitFigures(q);
+  const { figures, byOption, optionHasFigure } = useSplitFigures(q);
+  const text = questionDisplayText(q, figures);
   return (
     <div className="space-y-3">
       <p className="whitespace-pre-wrap leading-relaxed text-[17px]"><MathText text={text} /></p>
@@ -53,7 +51,7 @@ export function QuestionBody({
         <ul className="space-y-1">
           {q.options.map((o, i) => (
             <li key={i} className="px-3 py-2 rounded-lg border border-slate-200 flex items-start gap-3">
-              <span className="shrink-0"><MathText text={optionText(labeledOption(o, i), byOption[i].length > 0)} /></span>
+              <span className="shrink-0"><MathText text={optionText(labeledOption(o, i), optionHasFigure[i])} /></span>
               <OptionFigures q={q} figures={byOption[i]} />
             </li>
           ))}

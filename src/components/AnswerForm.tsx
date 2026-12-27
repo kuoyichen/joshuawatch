@@ -42,8 +42,8 @@ export function AnswerForm({
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   // 選項自己的圖（例如每個選項各一張座標圖）縮小附在該選項旁邊
-  const { byOption } = useSplitFigures(q);
-  const shownOption = (i: number) => optionText(labeledOption(q.options[i], i), !!byOption[i]?.length);
+  const { byOption, optionHasFigure } = useSplitFigures(q);
+  const shownOption = (i: number) => optionText(labeledOption(q.options[i], i), optionHasFigure[i]);
 
   function toggle(i: number) {
     if (result) return;

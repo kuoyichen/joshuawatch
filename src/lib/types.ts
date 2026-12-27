@@ -25,6 +25,7 @@ export interface WrongQuestion {
     label: string;
     box: { x: number; y: number; w: number; h: number };
     option?: number; // 這張圖屬於第幾個選項（從 0 開始）；-1 表示題目本身的圖；舊資料沒有這欄
+    hidden?: boolean; // 使用者在修改頁刪掉的圖；位置留著，之後可以復原
   }[];
   // 正確答案（舊資料可能沒有，第一次作答時再自動解題）
   multipleAnswers?: boolean; // 是否為多選題
@@ -35,7 +36,7 @@ export interface WrongQuestion {
   explanationPhoto?: {
     imageUrl: string;
     imageAccess?: "public" | "private";
-    figures: { label: string; box: { x: number; y: number; w: number; h: number } }[];
+    figures: { label: string; box: { x: number; y: number; w: number; h: number }; hidden?: boolean }[];
   };
   explanationStale?: boolean; // 答案改過、但解析還是依舊答案寫的
   note: string; // 使用者備註

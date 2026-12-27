@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteQuestion, getQuestion, saveQuestion } from "@/lib/store";
 import { isSameAnswer } from "@/lib/review-logic";
+import { withHidden } from "@/lib/figures";
 import { deleteImage } from "@/lib/blob";
 
 export async function GET(_req: NextRequest, ctx: RouteContext<"/api/questions/[id]">) {
@@ -32,6 +33,16 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
     updated.correctOptions = [...new Set(body.correctOptions.map(Number))]
       .filter((i) => Number.isInteger(i) && i >= 0 && i < updated.options.length)
       .sort((a, b) => a - b);
+  }
+  // 刪掉不要的圖：傳來的是所有要隱藏的圖的索引
+  if (Array.isArray(body.hiddenFigures) && q.figures) {
+    updated.figures = withHidden(q.figures, body.hiddenFigures);
+  }
+  if (Array.isArray(body.hiddenExplanationFigures) && q.explanationPhoto) {
+    updated.explanationPhoto = {
+      ...q.explanationPhoto,
+      figures: withHidden(q.explanationPhoto.figures, body.hiddenExplanationFigures),
+    };
   }
   if ("projectId" in body) updated.projectId = body.projectId ? String(body.projectId) : null;
   if (typeof body.multipleAnswers === "boolean") updated.multipleAnswers = body.multipleAnswers;
