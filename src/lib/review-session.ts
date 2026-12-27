@@ -37,6 +37,11 @@ export function sessionDays(): string[] {
   }
 }
 
+/** 這台裝置上還留著的作答時間（最近幾天，每題每天只有最後一次）。 */
+export function savedAnswerTimes(): { id: string; at: string }[] {
+  return sessionDays().flatMap((day) => read(day).map(({ id, at }) => ({ id, at })));
+}
+
 const listeners = new Set<() => void>();
 const cache = new Map<string, SessionEntry[]>();
 const EMPTY: SessionEntry[] = [];
