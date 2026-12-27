@@ -114,8 +114,8 @@ function Review() {
             上一題
           </button>
           {pos < steps.length - 1 && (
-            <button type="button" onClick={() => goTo(steps.length - 1)} className="flex items-center gap-1 py-2.5 pl-4">
-              {steps[steps.length - 1].q ? "回到目前這題" : "回到複習結果"}
+            <button type="button" onClick={() => goTo(pos + 1)} className="flex items-center gap-1 py-2.5 pl-4">
+              下一題
               <Arrow d="m6 3 5 5-5 5" />
             </button>
           )}
