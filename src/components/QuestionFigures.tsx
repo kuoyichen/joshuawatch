@@ -11,11 +11,11 @@ import {
   needsFigureDetect,
   splitFigures,
   stripFigureMarks,
+  type Box,
   type Fig,
 } from "@/lib/figures";
 import { apiUrl } from "@/lib/site";
-
-type Box = { x: number; y: number; w: number; h: number };
+import { FigureRecropper } from "@/components/FigureRecropper";
 
 export { hasFigureMark };
 
@@ -136,24 +136,34 @@ export function FigureCrop({
   );
 }
 
-/** 修改頁的圖：按 ✕ 刪掉不要的圖，儲存前後都可以復原。indexes 是 hidden 用的索引。 */
+/**
+ * 修改頁的圖：點圖打開原照片重新框選；按 ✕ 刪掉不要的圖，儲存前後都可以復原。
+ * hidden 和 boxes（重新框選、還沒儲存的範圍）都用圖的 index 對應。
+ */
 export function EditableFigures({
   src,
   figures,
   hidden,
   onChange,
+  boxes,
+  onRecrop,
   small = false,
 }: {
   src: string;
   figures: { index: number; label: string; box: Box }[];
   hidden: number[];
   onChange: (hidden: number[]) => void;
+  boxes: Record<number, Box>;
+  onRecrop: (boxes: Record<number, Box>) => void;
   small?: boolean;
 }) {
+  const [cropping, setCropping] = useState<number | null>(null);
   if (!figures.length) return null;
+  const target = figures.find((f) => f.index === cropping);
   return (
     <div className={small ? "mt-2 flex flex-wrap gap-2" : "mt-1 grid grid-cols-2 items-start gap-3"}>
-      {figures.map(({ index, label, box }) => {
+      {figures.map(({ index, label, box: savedBox }) => {
+        const box = boxes[index] ?? savedBox;
         const removed = hidden.includes(index);
         const name = label || "這張圖";
         return (
@@ -168,18 +178,38 @@ export function EditableFigures({
                 復原
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => onChange([...hidden, index])}
-                aria-label={`刪除${name}`}
-                className="absolute right-1 top-1 h-8 w-8 rounded-full bg-slate-700 text-white"
-              >
-                ✕
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setCropping(index)}
+                  aria-label={`重新框選${name}`}
+                  className="absolute inset-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => onChange([...hidden, index])}
+                  aria-label={`刪除${name}`}
+                  className="absolute right-1 top-1 h-8 w-8 rounded-full bg-slate-700 text-white"
+                >
+                  ✕
+                </button>
+              </>
             )}
           </FigureCrop>
         );
       })}
+      {target && (
+        <FigureRecropper
+          src={src}
+          label={target.label}
+          box={boxes[target.index] ?? target.box}
+          onDone={(box) => {
+            onRecrop({ ...boxes, [target.index]: box });
+            setCropping(null);
+          }}
+          onClose={() => setCropping(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteQuestion, getQuestion, saveQuestion } from "@/lib/store";
 import { isSameAnswer } from "@/lib/review-logic";
-import { withHidden } from "@/lib/figures";
+import { withBoxes, withHidden, type Box } from "@/lib/figures";
 import { deleteImage } from "@/lib/blob";
 
 export async function GET(_req: NextRequest, ctx: RouteContext<"/api/questions/[id]">) {
@@ -12,6 +12,8 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/questions/[
 }
 
 const EDITABLE = ["subject", "topic", "questionType", "questionText", "note", "mastered"] as const;
+
+const isRecord = (v: unknown): v is Record<string, Partial<Box>> => typeof v === "object" && v !== null;
 
 export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/[id]">) {
   const { id } = await ctx.params;
@@ -42,6 +44,16 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
     updated.explanationPhoto = {
       ...q.explanationPhoto,
       figures: withHidden(q.explanationPhoto.figures, body.hiddenExplanationFigures),
+    };
+  }
+  // 重新框選的圖：{ 圖的索引: 新範圍 }
+  if (isRecord(body.figureBoxes) && updated.figures) {
+    updated.figures = withBoxes(updated.figures, body.figureBoxes);
+  }
+  if (isRecord(body.explanationFigureBoxes) && updated.explanationPhoto) {
+    updated.explanationPhoto = {
+      ...updated.explanationPhoto,
+      figures: withBoxes(updated.explanationPhoto.figures, body.explanationFigureBoxes),
     };
   }
   if ("projectId" in body) updated.projectId = body.projectId ? String(body.projectId) : null;

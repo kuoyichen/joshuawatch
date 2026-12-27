@@ -10,7 +10,7 @@ import { useProjects } from "@/lib/project-cache";
 import { nextReviewAt, stageOf, STAGE_LABELS, TOTAL_STAGES } from "@/lib/schedule";
 import { hasMath, MathText } from "@/components/MathText";
 import { EditableFigures, imageSrc, useQuestionFigures } from "@/components/QuestionFigures";
-import { splitFigures } from "@/lib/figures";
+import { splitFigures, type Box } from "@/lib/figures";
 import { Explanation, explanationPhotoSrc } from "@/components/Explanation";
 import { ExplanationPhoto } from "@/components/ExplanationPhoto";
 import { hasAnswer } from "@/lib/review-logic";
@@ -20,27 +20,41 @@ import { apiUrl } from "@/lib/site";
 const hiddenIndexes = (figures?: { hidden?: boolean }[]) =>
   (figures ?? []).flatMap((f, i) => (f.hidden ? [i] : []));
 
-/** 修改頁裡題目本身（option = -1）或某個選項的圖，可以把不要的刪掉。 */
+/** 修改頁裡題目本身（option = -1）或某個選項的圖，可以重新框選或刪掉。 */
 function EditQuestionFigures({
   q,
   option,
   hidden,
   onChange,
+  boxes,
+  onRecrop,
 }: {
   q: WrongQuestion;
   option: number;
   hidden: number[];
   onChange: (hidden: number[]) => void;
+  boxes: Record<number, Box>;
+  onRecrop: (boxes: Record<number, Box>) => void;
 }) {
   const figures = useQuestionFigures(q) ?? [];
   const { main, byOption } = splitFigures(q.options, figures);
   const list = (option < 0 ? main : byOption[option]).map((f) => ({ ...f, index: figures.indexOf(f) }));
   if (!list.length) return null;
-  const edit = <EditableFigures src={imageSrc(q)} figures={list} hidden={hidden} onChange={onChange} small={option >= 0} />;
+  const edit = (
+    <EditableFigures
+      src={imageSrc(q)}
+      figures={list}
+      hidden={hidden}
+      onChange={onChange}
+      boxes={boxes}
+      onRecrop={onRecrop}
+      small={option >= 0}
+    />
+  );
   if (option >= 0) return edit;
   return (
     <div>
-      題目的圖（按 ✕ 刪掉不要的圖，儲存後生效）
+      題目的圖（點圖重新框選，按 ✕ 刪掉，儲存後生效）
       {edit}
     </div>
   );
@@ -70,6 +84,9 @@ export function QuestionDetail({ id }: { id: string }) {
     // 刪掉的圖（在 figures 裡的索引）
     hiddenFigures: [] as number[],
     hiddenExplanationFigures: [] as number[],
+    // 重新框選的圖（figures 裡的索引 → 新範圍）
+    figureBoxes: {} as Record<number, Box>,
+    explanationFigureBoxes: {} as Record<number, Box>,
   });
   const projects = useProjects();
   const [solving, setSolving] = useState(false);
@@ -108,6 +125,8 @@ export function QuestionDetail({ id }: { id: string }) {
       multipleAnswers: multi,
       hiddenFigures: hiddenIndexes(q.figures),
       hiddenExplanationFigures: hiddenIndexes(q.explanationPhoto?.figures),
+      figureBoxes: {},
+      explanationFigureBoxes: {},
     });
     setEditing(true);
   }
@@ -149,6 +168,7 @@ export function QuestionDetail({ id }: { id: string }) {
       ...f,
       explanation: updated.explanation ?? "",
       hiddenExplanationFigures: hiddenIndexes(updated.explanationPhoto?.figures),
+      explanationFigureBoxes: {},
     }));
     setPhotoCorrect(correctOptions);
     setExplainError("");
@@ -337,6 +357,8 @@ export function QuestionDetail({ id }: { id: string }) {
             option={-1}
             hidden={form.hiddenFigures}
             onChange={(hiddenFigures) => setForm({ ...form, hiddenFigures })}
+            boxes={form.figureBoxes}
+            onRecrop={(figureBoxes) => setForm({ ...form, figureBoxes })}
           />
           {q.options.length > 0 ? (
             <fieldset className="block">
@@ -399,6 +421,8 @@ export function QuestionDetail({ id }: { id: string }) {
                       option={i}
                       hidden={form.hiddenFigures}
                       onChange={(hiddenFigures) => setForm({ ...form, hiddenFigures })}
+                      boxes={form.figureBoxes}
+                      onRecrop={(figureBoxes) => setForm({ ...form, figureBoxes })}
                     />
                   </div>
                 </div>
@@ -427,12 +451,14 @@ export function QuestionDetail({ id }: { id: string }) {
           </label>
           {q.explanationPhoto && q.explanationPhoto.figures.length > 0 && (
             <div>
-              詳解的圖（按 ✕ 刪掉不要的圖，儲存後生效）
+              詳解的圖（點圖重新框選，按 ✕ 刪掉，儲存後生效）
               <EditableFigures
                 src={explanationPhotoSrc(q)}
                 figures={q.explanationPhoto.figures.map((f, index) => ({ ...f, index }))}
                 hidden={form.hiddenExplanationFigures}
                 onChange={(hiddenExplanationFigures) => setForm({ ...form, hiddenExplanationFigures })}
+                boxes={form.explanationFigureBoxes}
+                onRecrop={(explanationFigureBoxes) => setForm({ ...form, explanationFigureBoxes })}
               />
             </div>
           )}
