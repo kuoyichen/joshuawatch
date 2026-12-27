@@ -1,6 +1,7 @@
 import type { WrongQuestion } from "./types";
 
 export type Fig = NonNullable<WrongQuestion["figures"]>[number];
+export type Box = Fig["box"];
 
 // 題目或選項文字裡的圖標記，例如［圖：圖 10 二氧化碳相圖…］、[圖 10]、［圖 A］
 export const FIGURE_MARK_RE = /[［\[]\s*圖\s*[：:]?([^］\]]*)[］\]]/g;
@@ -67,6 +68,20 @@ export function withHidden<T extends { hidden?: boolean }>(figures: T[], indexes
     if (indexes.includes(i)) next.hidden = true;
     else delete next.hidden;
     return next;
+  });
+}
+
+/** 套用使用者重新框選的範圍（索引 → 新範圍，0～1 比例）；不合理的範圍略過。 */
+export function withBoxes<T extends { box: Box }>(figures: T[], boxes: Record<string, Partial<Box> | undefined>): T[] {
+  return figures.map((f, i) => {
+    const b = boxes[i];
+    if (!b || ![b.x, b.y, b.w, b.h].every(Number.isFinite)) return f;
+    const clamp = (v: number) => Math.min(Math.max(v, 0), 1);
+    const x = clamp(b.x!);
+    const y = clamp(b.y!);
+    const w = clamp(b.x! + b.w!) - x;
+    const h = clamp(b.y! + b.h!) - y;
+    return w > 0 && h > 0 ? { ...f, box: { x, y, w, h } } : f;
   });
 }
 
