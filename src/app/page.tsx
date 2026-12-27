@@ -6,6 +6,8 @@ import { isDue, STAGE_LABELS, STAGE_TIPS } from "@/lib/schedule";
 import { IS_PAGES } from "@/lib/site";
 import { NotifyToggle } from "@/components/NotifyToggle";
 import { useProjects } from "@/lib/project-cache";
+import { ReviewCalendar } from "@/components/ReviewCalendar";
+import { UploadChart } from "@/components/UploadChart";
 import { useTodayEntries } from "@/lib/review-session";
 
 export default function Home() {
@@ -98,6 +100,13 @@ export default function Home() {
             })}
           </ul>
         </section>
+      )}
+
+      {questions !== null && (
+        <>
+          <ReviewCalendar questions={questions} />
+          <UploadChart questions={questions} />
+        </>
       )}
 
       <section className="space-y-4">

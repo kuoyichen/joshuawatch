@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { startOfTaipeiDay } from "./schedule";
+import { dayKey } from "./schedule";
 import type { WrongQuestion } from "./types";
 
 /**
@@ -24,8 +24,17 @@ export interface AiReport {
 const PREFIX = "wq:review-session:";
 const REPORT_PREFIX = "wq:review-report:";
 
-export function todayKey(t = Date.now()): string {
-  return new Date(startOfTaipeiDay(t) + 8 * 3_600_000).toISOString().slice(0, 10);
+export const todayKey = dayKey;
+
+/** 這台裝置上還留著作答紀錄的日期（最近幾天）。 */
+export function sessionDays(): string[] {
+  try {
+    return Object.keys(localStorage)
+      .filter((k) => k.startsWith(PREFIX))
+      .map((k) => k.slice(PREFIX.length));
+  } catch {
+    return [];
+  }
 }
 
 const listeners = new Set<() => void>();

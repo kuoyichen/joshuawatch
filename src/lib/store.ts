@@ -1,4 +1,5 @@
 import { redis } from "./redis";
+import { dayKey } from "./schedule";
 import type { Concept, Project, WrongQuestion } from "./types";
 
 const INDEX_KEY = "wq:index"; // sorted set，score = 建立時間
@@ -11,6 +12,16 @@ export async function saveQuestion(q: WrongQuestion): Promise<void> {
     .set(itemKey(q.id), q)
     .zadd(INDEX_KEY, { score: Date.parse(q.createdAt), member: q.id })
     .exec();
+}
+
+/** 作答後存檔，同時把今天記到複習日曆（連同這題上次複習的日子，補上舊紀錄）。 */
+export async function saveReviewed(before: WrongQuestion, after: WrongQuestion): Promise<void> {
+  const days = [before.lastReviewedAt, after.lastReviewedAt].flatMap((t) => (t ? [dayKey(Date.parse(t))] : []));
+  await Promise.all([
+    saveQuestion(after),
+    // 日曆沒記到不影響作答結果，首頁打開時會再補
+    recordReviewDays(days).catch((err) => console.error("複習日曆沒有記到", err)),
+  ]);
 }
 
 export async function getQuestion(id: string): Promise<WrongQuestion | null> {
@@ -27,6 +38,24 @@ export async function listQuestions(): Promise<WrongQuestion[]> {
 
 export async function deleteQuestion(id: string): Promise<void> {
   await redis().pipeline().del(itemKey(id)).zrem(INDEX_KEY, id).exec();
+}
+
+// ---- 複習日曆 ----
+const REVIEW_DAYS_KEY = "wq:review-days"; // set：有複習的日期（台灣時間 YYYY-MM-DD）
+const REVIEW_SINCE_KEY = "wq:review-days:since"; // 開始記錄的日期；更早的日子沒紀錄不代表沒複習
+
+export async function getReviewDays(): Promise<{ days: string[]; since: string | null }> {
+  const [days, since] = await Promise.all([
+    redis().smembers<string[]>(REVIEW_DAYS_KEY),
+    redis().get<string>(REVIEW_SINCE_KEY),
+  ]);
+  return { days: days.sort(), since };
+}
+
+export async function recordReviewDays(days: string[]): Promise<void> {
+  const p = redis().pipeline().set(REVIEW_SINCE_KEY, dayKey(), { nx: true });
+  for (const d of new Set(days)) p.sadd(REVIEW_DAYS_KEY, d);
+  await p.exec();
 }
 
 // ---- 專案 ----

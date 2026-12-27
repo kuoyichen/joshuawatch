@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getQuestion, saveQuestion, withReview } from "@/lib/store";
+import { getQuestion, saveReviewed, withReview } from "@/lib/store";
 import { ensureAnswer } from "@/lib/ensure-answer";
 import { gradeTextAnswer } from "@/lib/recognize";
 import { isChoiceCorrect, normalizeAnswer as normalize } from "@/lib/review-logic";
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/questions/[
     }
 
     const updated = withReview(q, correct);
-    await saveQuestion(updated);
+    await saveReviewed(found, updated);
     return NextResponse.json({ correct, feedback, question: updated });
   } catch (err) {
     console.error("批改失敗", err);

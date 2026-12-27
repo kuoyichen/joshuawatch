@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getQuestion, saveQuestion, withReview } from "@/lib/store";
+import { getQuestion, saveReviewed, withReview } from "@/lib/store";
 
 // 直接記錄一次複習結果（舊介面，保留相容）。
 export async function POST(req: NextRequest, ctx: RouteContext<"/api/questions/[id]/review">) {
@@ -12,6 +12,6 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/questions/[
     return NextResponse.json({ error: "result 必須是 correct 或 wrong" }, { status: 400 });
   }
   const updated = withReview(q, result === "correct");
-  await saveQuestion(updated);
+  await saveReviewed(q, updated);
   return NextResponse.json({ question: updated });
 }
