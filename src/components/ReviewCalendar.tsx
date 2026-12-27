@@ -13,11 +13,17 @@ function shiftMonth(month: string, n: number) {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
 
-function Mark({ done }: { done: boolean }) {
+const MARKS = {
+  done: { color: "text-emerald-600", path: "M3 8.5l3.5 3.5L13 4.5", label: "全部做完" },
+  partial: { color: "text-yellow-500", path: "M8 3l5.5 9.5h-11z", label: "有複習，沒做完" },
+  missed: { color: "text-rose-400", path: "M4 4l8 8M12 4l-8 8", label: "沒複習" },
+} as const;
+
+function Mark({ kind }: { kind: keyof typeof MARKS }) {
   return (
     <svg
       viewBox="0 0 16 16"
-      className={`size-4 ${done ? "text-emerald-600" : "text-rose-400"}`}
+      className={`size-4 ${MARKS[kind].color}`}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -25,14 +31,14 @@ function Mark({ done }: { done: boolean }) {
       strokeLinejoin="round"
       aria-hidden
     >
-      <path d={done ? "M3 8.5l3.5 3.5L13 4.5" : "M4 4l8 8M12 4l-8 8"} />
+      <path d={MARKS[kind].path} />
     </svg>
   );
 }
 
-/** 複習日曆：有複習的日子打勾，沒複習的打叉。今天還沒過完，沒複習前先不打叉。 */
+/** 複習日曆：當天的題目全部做完打勾，有複習但沒做完是三角形，沒複習打叉。今天還沒過完，沒複習前先不打叉。 */
 export function ReviewCalendar({ questions }: { questions: WrongQuestion[] }) {
-  const { days, since } = useReviewDays(questions);
+  const { days, unfinished, since } = useReviewDays(questions);
   const today = dayKey();
   const thisMonth = today.slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
@@ -87,9 +93,10 @@ export function ReviewCalendar({ questions }: { questions: WrongQuestion[] }) {
         </div>
         <ol className="grid grid-cols-7">
           {cells.map((d, i) => {
-            const done = days.has(d);
-            const missed = !done && since !== null && d >= since && d < today;
-            const status = done ? "有複習" : missed ? "沒複習" : d === today ? "今天還沒複習" : "沒有紀錄";
+            const kind = days.has(d)
+              ? unfinished.has(d) ? "partial" : "done"
+              : since !== null && d >= since && d < today ? "missed" : null;
+            const status = kind ? MARKS[kind].label : d === today ? "今天還沒複習" : "沒有紀錄";
             return (
               <li
                 key={d}
@@ -105,11 +112,19 @@ export function ReviewCalendar({ questions }: { questions: WrongQuestion[] }) {
                 >
                   {i + 1}
                 </span>
-                {(done || missed) && <Mark done={done} />}
+                {kind && <Mark kind={kind} />}
               </li>
             );
           })}
         </ol>
+        <ul className="mt-2 flex justify-center gap-4 text-xs text-slate-400">
+          {(["done", "partial", "missed"] as const).map((k) => (
+            <li key={k} className="flex items-center gap-1">
+              <Mark kind={k} />
+              {MARKS[k].label}
+            </li>
+          ))}
+        </ul>
         {hasUnknown && (
           <p className="mt-2 text-xs text-slate-400">
             {Number(since!.slice(5, 7))}/{Number(since!.slice(8))} 才開始記錄，更早的日子留白表示查不到紀錄。

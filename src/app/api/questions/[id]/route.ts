@@ -76,7 +76,7 @@ export async function DELETE(_req: NextRequest, ctx: RouteContext<"/api/question
   const { id } = await ctx.params;
   const q = await getQuestion(id);
   if (!q) return NextResponse.json({ error: "找不到這題" }, { status: 404 });
-  await deleteQuestion(id);
+  await deleteQuestion(q);
   await Promise.all([q.imageUrl, q.explanationPhoto?.imageUrl].map((url) => url && deleteImage(url)));
   return NextResponse.json({ ok: true });
 }
