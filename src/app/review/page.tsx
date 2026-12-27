@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState, Suspense } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import type { WrongQuestion } from "@/lib/types";
 import { QuestionBody, Tags, formatDateTime } from "@/components/QuestionView";
@@ -13,6 +13,12 @@ import { recordSessionAnswer, useTodayEntries } from "@/lib/review-session";
 import { DailyReport } from "@/components/DailyReport";
 import { isDue, stageOf, STAGE_LABELS, STAGE_TIPS, TOTAL_STAGES } from "@/lib/schedule";
 
+/** 這次複習出過的一題；q 是挑題當下的內容，作答後不會跟著變，null 表示沒有題目了。 */
+interface Step {
+  key: number;
+  q: WrongQuestion | null;
+}
+
 function Review() {
   const params = useSearchParams();
   const subject = params.get("subject") ?? "";
@@ -21,10 +27,13 @@ function Review() {
   const mode = params.get("mode") === "all" ? "all" : "due";
   const { questions: all, error } = useQuestions();
   const session = useTodayEntries(all);
-  // 目前這題（挑題當下的內容，作答後不會跟著變）；undefined 表示還沒挑，null 表示沒有題目
-  const [q, setQ] = useState<WrongQuestion | null | undefined>(undefined);
-  const [round, setRound] = useState(0);
-  const [showPhoto, setShowPhoto] = useState(false);
+  // 這次出過的題目，最後一個是目前進行到的；還沒挑題時是空的
+  const [steps, setSteps] = useState<Step[]>([]);
+  // 正在看第幾個；按「上一題」時往前移
+  const [pos, setPos] = useState(0);
+  const [answered, setAnswered] = useState<Set<number>>(() => new Set());
+  // 離開每一題時捲到哪裡，回來時從同一個地方接著看（例如剛才的詳解）
+  const scrolls = useRef(new Map<number, number>());
   // 自由練習時，這一輪已經練過的題目（避免一直出同一題）
   const [practiced, setPracticed] = useState<Set<string>>(() => new Set());
 
@@ -46,26 +55,38 @@ function Review() {
   const [seenAll, setSeenAll] = useState<typeof all | undefined>(undefined);
   if (all !== seenAll) {
     setSeenAll(all);
-    if (all && (q === undefined || q === null)) setQ(pick(all));
+    const last = steps.at(-1);
+    if (all && !last?.q) setSteps([...steps.slice(0, -1), { key: last?.key ?? 0, q: pick(all) }]);
   }
 
   const inScope = (all ?? []).filter((x) => (!subject || x.subject === subject) && inProject(x, project));
   const remaining = inScope.filter((x) => isDue(x)).length;
-  const loading = q === undefined;
+  const viewing = steps[pos];
+  const viewingKey = viewing?.key;
+  const ended = !!viewing && !viewing.q;
 
-  function loadNext(exclude?: string) {
+  useLayoutEffect(() => {
+    if (viewingKey !== undefined) window.scrollTo({ top: scrolls.current.get(viewingKey) ?? 0 });
+  }, [viewingKey]);
+
+  function goTo(next: number) {
+    if (viewingKey !== undefined) scrolls.current.set(viewingKey, window.scrollY);
+    setPos(next);
+  }
+
+  function loadNext(exclude: string) {
+    // 正在回頭看之前的題目：往後走一題，不另外挑新題
+    if (pos < steps.length - 1) return goTo(pos + 1);
     if (!all) return;
-    setShowPhoto(false);
-    let done = practiced;
-    if (exclude) {
-      done = new Set(practiced).add(exclude);
-      // 範圍內每題都練過一輪了，就重新開始一輪
-      if (inScope.every((x) => done.has(x.id))) done = new Set([exclude]);
-      setPracticed(done);
-    }
-    setQ(pick(all, exclude, done));
-    setRound((r) => r + 1);
-    window.scrollTo({ top: 0 });
+    let done: Set<string> = new Set(practiced).add(exclude);
+    // 範圍內每題都練過一輪了，就重新開始一輪
+    if (inScope.every((x) => done.has(x.id))) done = new Set([exclude]);
+    setPracticed(done);
+    const q = pick(all, exclude, done);
+    // 之前跳過的題目又輪到時，拿掉當時沒作答的那一份，避免同一題作答兩次
+    const kept = steps.filter((s) => s.q?.id !== q?.id || answered.has(s.key));
+    setSteps([...kept, { key: steps[steps.length - 1].key + 1, q }]);
+    goTo(kept.length);
   }
 
   return (
@@ -81,15 +102,36 @@ function Review() {
         </span>
       </div>
 
+      {steps.length > 1 && (
+        <div className="sticky top-0 z-10 -mx-5 flex justify-between bg-white/90 px-5 backdrop-blur text-sm">
+          <button
+            type="button"
+            onClick={() => goTo(pos - 1)}
+            disabled={pos === 0}
+            className="flex items-center gap-1 py-2.5 pr-4 disabled:text-slate-300"
+          >
+            <Arrow d="M10 3 5 8l5 5" />
+            上一題
+          </button>
+          {pos < steps.length - 1 && (
+            <button type="button" onClick={() => goTo(pos + 1)} className="flex items-center gap-1 py-2.5 pl-4">
+              下一題
+              <Arrow d="m6 3 5 5-5 5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {error && <p className="text-rose-600">{error}</p>}
 
-      {!loading && !q && mode !== "all" && session.length > 0 && all && (
-        <div className="pt-4">
+      {/* 從複習結果回頭看題目時只是藏起來，產生到一半的報告不用重來 */}
+      {steps.length > 0 && !steps[steps.length - 1].q && mode !== "all" && session.length > 0 && all && (
+        <div hidden={!ended} className="pt-4">
           <DailyReport entries={session} questions={all} />
         </div>
       )}
 
-      {!loading && !q && (
+      {ended && (
         <div className={`${mode !== "all" && session.length > 0 ? "pt-4 pb-8" : "py-16"} text-center space-y-4`}>
           <p>{mode === "all" ? "這個範圍還沒有錯題。" : "今天的複習都完成了！"}</p>
           <div className="flex flex-wrap justify-center gap-2">
@@ -114,55 +156,92 @@ function Review() {
         </div>
       )}
 
-      {q && mode === "all" && (
+      {viewing?.q && mode === "all" && (
         <p className="text-xs text-slate-400">自由練習：會記錄對錯，但不會改變複習排程。練完一輪會自動重新開始。</p>
       )}
 
-      {q && (
-        <article className="space-y-5 pt-2">
-          <Tags q={q} />
-          {isDue(q) && stageOf(q) < TOTAL_STAGES && (
-            <div className="border-l-2 border-slate-900 pl-3 py-0.5 text-sm">
-              <b>{STAGE_LABELS[stageOf(q)]}</b>（第 {stageOf(q) + 1}/{TOTAL_STAGES} 次）
-              <p className="text-slate-500">{STAGE_TIPS[stageOf(q)]}</p>
-            </div>
-          )}
-          <QuestionBody q={q} showImage={showPhoto} showOptions={false} />
-          {!showPhoto && (
-            <button onClick={() => setShowPhoto(true)} className="text-sm text-slate-900 underline">
-              查看原始照片
-            </button>
-          )}
-          {q.keyConcepts.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-slate-600">提示：相關觀念</summary>
-              <ul className="list-disc pl-5 mt-1">
-                {q.keyConcepts.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {q.note && <p className="text-sm text-slate-500">備註：{q.note}</p>}
-          <p className="text-xs text-slate-400">
-            記錄於 {formatDateTime(q.createdAt)}・已複習 {q.reviewCount} 次，答對 {q.correctCount} 次
-          </p>
-          <AnswerForm
-            key={`${q.id}-${round}`}
-            q={q}
-            onGraded={upsertCachedQuestion}
-            onAnswered={mode === "all" ? undefined : (correct, answer) => recordSessionAnswer({ id: q.id, correct, answer })}
-            onNext={() => loadNext(q.id)}
-          />
-          <button
-            onClick={() => loadNext(q.id)}
-            className="w-full text-sm text-slate-500"
-          >
-            跳過這題
-          </button>
-        </article>
+      {/* 看過的題目留在畫面上但藏起來，回上一題時作答結果和詳解都還在 */}
+      {steps.map(
+        (step, i) =>
+          step.q && (
+            <ReviewItem
+              key={step.key}
+              q={step.q}
+              hidden={i !== pos}
+              onAnswered={(correct, answer) => {
+                setAnswered((prev) => new Set(prev).add(step.key));
+                if (mode !== "all") recordSessionAnswer({ id: step.q!.id, correct, answer });
+              }}
+              onNext={() => loadNext(step.q!.id)}
+            />
+          ),
       )}
     </div>
+  );
+}
+
+function Arrow({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={d} />
+    </svg>
+  );
+}
+
+function ReviewItem({
+  q,
+  hidden,
+  onAnswered,
+  onNext,
+}: {
+  q: WrongQuestion;
+  hidden: boolean;
+  onAnswered: (correct: boolean, answer: string) => void;
+  onNext: () => void;
+}) {
+  const [showPhoto, setShowPhoto] = useState(false);
+  return (
+    <article hidden={hidden} className="space-y-5 pt-2">
+      <Tags q={q} />
+      {isDue(q) && stageOf(q) < TOTAL_STAGES && (
+        <div className="border-l-2 border-slate-900 pl-3 py-0.5 text-sm">
+          <b>{STAGE_LABELS[stageOf(q)]}</b>（第 {stageOf(q) + 1}/{TOTAL_STAGES} 次）
+          <p className="text-slate-500">{STAGE_TIPS[stageOf(q)]}</p>
+        </div>
+      )}
+      <QuestionBody q={q} showImage={showPhoto} showOptions={false} />
+      {!showPhoto && (
+        <button onClick={() => setShowPhoto(true)} className="text-sm text-slate-900 underline">
+          查看原始照片
+        </button>
+      )}
+      {q.keyConcepts.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-slate-600">提示：相關觀念</summary>
+          <ul className="list-disc pl-5 mt-1">
+            {q.keyConcepts.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {q.note && <p className="text-sm text-slate-500">備註：{q.note}</p>}
+      <p className="text-xs text-slate-400">
+        記錄於 {formatDateTime(q.createdAt)}・已複習 {q.reviewCount} 次，答對 {q.correctCount} 次
+      </p>
+      <AnswerForm
+        q={q}
+        onGraded={upsertCachedQuestion}
+        onAnswered={onAnswered}
+        onNext={onNext}
+      />
+      <button
+        onClick={onNext}
+        className="w-full text-sm text-slate-500"
+      >
+        跳過這題
+      </button>
+    </article>
   );
 }
 
