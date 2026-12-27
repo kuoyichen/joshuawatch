@@ -1,5 +1,5 @@
 import { redis } from "./redis";
-import { dayKey } from "./schedule";
+import { dayKey, overdueDays } from "./schedule";
 import type { Concept, Project, WrongQuestion } from "./types";
 
 const INDEX_KEY = "wq:index"; // sorted set，score = 建立時間
@@ -20,7 +20,7 @@ export async function saveReviewed(before: WrongQuestion, after: WrongQuestion):
   await Promise.all([
     saveQuestion(after),
     // 日曆沒記到不影響作答結果，首頁打開時會再補
-    recordReviewDays(days).catch((err) => console.error("複習日曆沒有記到", err)),
+    recordReviewDays(days, overdueDays(before)).catch((err) => console.error("複習日曆沒有記到", err)),
   ]);
 }
 
@@ -36,25 +36,30 @@ export async function listQuestions(): Promise<WrongQuestion[]> {
   return items.filter((x): x is WrongQuestion => x !== null);
 }
 
-export async function deleteQuestion(id: string): Promise<void> {
-  await redis().pipeline().del(itemKey(id)).zrem(INDEX_KEY, id).exec();
+export async function deleteQuestion(q: WrongQuestion): Promise<void> {
+  // 題目刪掉後就算不出它拖過哪些天，先記下來，免得日曆上「沒做完」的日子變成做完
+  await recordReviewDays([], overdueDays(q)).catch((err) => console.error("複習日曆沒有記到", err));
+  await redis().pipeline().del(itemKey(q.id)).zrem(INDEX_KEY, q.id).exec();
 }
 
 // ---- 複習日曆 ----
 const REVIEW_DAYS_KEY = "wq:review-days"; // set：有複習的日期（台灣時間 YYYY-MM-DD）
+const UNFINISHED_KEY = "wq:review-days:unfinished"; // set：有到期題目沒做完的日期
 const REVIEW_SINCE_KEY = "wq:review-days:since"; // 開始記錄的日期；更早的日子沒紀錄不代表沒複習
 
-export async function getReviewDays(): Promise<{ days: string[]; since: string | null }> {
-  const [days, since] = await Promise.all([
+export async function getReviewDays(): Promise<{ days: string[]; unfinished: string[]; since: string | null }> {
+  const [days, unfinished, since] = await Promise.all([
     redis().smembers<string[]>(REVIEW_DAYS_KEY),
+    redis().smembers<string[]>(UNFINISHED_KEY),
     redis().get<string>(REVIEW_SINCE_KEY),
   ]);
-  return { days: days.sort(), since };
+  return { days: days.sort(), unfinished: unfinished.sort(), since };
 }
 
-export async function recordReviewDays(days: string[]): Promise<void> {
+export async function recordReviewDays(days: string[], unfinished: string[] = []): Promise<void> {
   const p = redis().pipeline().set(REVIEW_SINCE_KEY, dayKey(), { nx: true });
   for (const d of new Set(days)) p.sadd(REVIEW_DAYS_KEY, d);
+  for (const d of unfinished) p.sadd(UNFINISHED_KEY, d);
   await p.exec();
 }
 

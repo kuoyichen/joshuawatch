@@ -7,7 +7,7 @@ function failed(err: unknown) {
   return NextResponse.json({ error: err instanceof Error ? err.message : "讀取失敗" }, { status: 500 });
 }
 
-/** 複習日曆：有複習的日期，以及從哪天開始記錄。 */
+/** 複習日曆：有複習的日期、當天題目沒做完的日期，以及從哪天開始記錄。 */
 export async function GET() {
   try {
     return NextResponse.json(await getReviewDays());

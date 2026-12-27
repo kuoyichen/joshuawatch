@@ -52,6 +52,19 @@ export function isDue(q: WrongQuestion, now = Date.now()): boolean {
   return t !== null && t < startOfTaipeiDay(now) + DAY_MS;
 }
 
+/**
+ * 這題該複習卻沒複習的日子：從到期那天到昨天（今天還沒過完，不算）。
+ * 作答後到期日會往後移，所以要在作答前計算。
+ */
+export function overdueDays(q: WrongQuestion, now = Date.now()): string[] {
+  const due = nextReviewAt(q);
+  if (due === null) return [];
+  const today = dayKey(now);
+  const days: string[] = [];
+  for (let d = dayKey(due); d < today; d = addDays(d, 1)) days.push(d);
+  return days;
+}
+
 /** 作答後更新排程。只有在「到期」時作答才會推進階段。 */
 export function advanceSchedule(q: WrongQuestion, correct: boolean, now = Date.now()): WrongQuestion {
   if (!isDue(q, now)) return q;
