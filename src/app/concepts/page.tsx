@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Concept } from "@/lib/types";
 import { removeConcept, updateConcept, useConcepts } from "@/lib/concept-cache";
+import { splitTables } from "@/lib/table";
 import { ConceptBody, conceptImageSrc } from "@/components/ConceptView";
 import { Chip } from "@/components/ProjectPicker";
 
@@ -147,6 +148,9 @@ function ConceptItem({ c }: { c: Concept }) {
             rows={8}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
           />
+          {splitTables(form.content).some((b) => b.kind === "table") && (
+            <span className="text-xs text-slate-400">表格的每一列是一行，格子之間用 | 隔開。</span>
+          )}
         </label>
         {error && <p className="text-rose-600">{error}</p>}
         <div className="flex gap-2">

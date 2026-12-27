@@ -61,7 +61,7 @@ export interface Concept {
   subject: string; // 科目，例如 數學
   topic: string; // 章節／單元，例如 平面向量
   title: string; // 觀念名稱，例如 二階行列式及其性質
-  content: string; // 觀念內容（數學式為 $ 包起來的 LaTeX）
+  content: string; // 觀念內容（數學式為 $ 包起來的 LaTeX，表格為 Markdown 表格）
   figures: { label: string; box: { x: number; y: number; w: number; h: number } }[]; // 附圖在照片裡的位置（0～1 比例）
   note: string; // 使用者備註
 }
