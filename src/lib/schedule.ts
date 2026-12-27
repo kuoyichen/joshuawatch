@@ -23,6 +23,16 @@ export function startOfTaipeiDay(t: number): number {
   return Math.floor((t + TZ_OFFSET_MS) / DAY_MS) * DAY_MS - TZ_OFFSET_MS;
 }
 
+/** 台灣時間的日期，格式 YYYY-MM-DD。 */
+export function dayKey(t = Date.now()): string {
+  return new Date(t + TZ_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** 日期往前或往後幾天。 */
+export function addDays(day: string, n: number): string {
+  return new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
 /** 這題已完成幾個複習階段（舊資料沒有欄位時視為 0）。 */
 export function stageOf(q: WrongQuestion): number {
   return q.stage ?? 0;
