@@ -73,7 +73,15 @@ const SYSTEM_PROMPT = `你是協助學生整理錯題本的助手。使用者會
 - 題目有圖（相圖、座標圖、幾何圖、實驗裝置、表格等）時，在 figures 標出每張圖在照片中的範圍，題目文字裡只放［圖 10］這類簡短標記。
 - 若選項本身是圖（例如 (A)～(E) 各是一張座標圖），每個選項的圖各自標一個 figure，option 填該選項的索引；該選項文字寫成「(A) ［圖］」即可。
 - 數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1+2x_2$、$y=\\log_2 x$、$y=2^x$），不要出現 x_1、2^x 這種純文字寫法。
-- 分類用繁體中文（台灣用語）。同一科目的名稱請保持一致，例如一律用「數學」而不是「算數」。`;
+- 分類用繁體中文（台灣用語）。同一科目的名稱請保持一致，例如一律用「數學」而不是「算數」。
+- 題目附有文章（閱讀測驗、克漏字、題組的共同說明）時，questionText 先放文章、再放題目，中間空一行。文章照印刷的段落分段，段落之間空一行；同一段裡因版面寬度換行的地方直接接起來。
+- 文章裡的空格保留印刷的題號，寫成「___20___」（前後各三個底線）。學生手寫在空格上或題號旁的答案不要填進去。`;
+
+/** 照片是分段框選後接起來時，額外說明哪些要收錄。 */
+const partsHint = (parts: number) => `這張照片是同一題的 ${parts} 段，由上到下拼接成的，段與段之間有空白；通常前面是文章（可能只有其中一段），最後是要練習的那一題。請合成一題：
+- 只收錄要練習的那一題的題目和選項。框選邊緣若帶到上下其他題的題號、題目或選項，不要收錄。
+- 文章只抄照片裡有的部分，不要補上沒框到的內容；跨段被切斷的句子直接接起來。
+- 克漏字這類只有選項、沒有題目文字的題目，文章後面空一行，寫「第 20 格應填入哪一個？」（換成這一題的題號），讓學生知道問的是哪一格；文章裡其他題的空格照樣保留題號。`;
 
 let client: Anthropic | null = null;
 
@@ -102,11 +110,12 @@ function cleanOptions<T extends { correctOptions: number[] }>(r: T, optionCount:
 export async function recognizeQuestion(
   imageBase64: string,
   mediaType: ImageMediaType,
-  hint?: { subject?: string; note?: string },
+  hint?: { subject?: string; note?: string; parts?: number },
 ): Promise<Recognition> {
   const hintText = [
     hint?.subject ? `使用者指定的科目：${hint.subject}` : "",
     hint?.note ? `使用者備註：${hint.note}` : "",
+    hint?.parts && hint.parts > 1 ? partsHint(hint.parts) : "",
   ]
     .filter(Boolean)
     .join("\n");
