@@ -14,13 +14,14 @@ export async function saveQuestion(q: WrongQuestion): Promise<void> {
     .exec();
 }
 
-/** 作答後存檔，同時把今天記到複習日曆（連同這題上次複習的日子，補上舊紀錄）。 */
+/** 作答後存檔，同時記下作答時間，並把今天記到複習日曆（連同這題上次複習的時間，補上舊紀錄）。 */
 export async function saveReviewed(before: WrongQuestion, after: WrongQuestion): Promise<void> {
   const days = [before.lastReviewedAt, after.lastReviewedAt].flatMap((t) => (t ? [dayKey(Date.parse(t))] : []));
   await Promise.all([
     saveQuestion(after),
     // 日曆沒記到不影響作答結果，首頁打開時會再補
     recordReviewDays(days, overdueDays(before)).catch((err) => console.error("複習日曆沒有記到", err)),
+    addAnswers([...lastAnswer(before), ...lastAnswer(after)]).catch((err) => console.error("作答時間沒有記到", err)),
   ]);
 }
 
@@ -61,6 +62,59 @@ export async function recordReviewDays(days: string[], unfinished: string[] = []
   for (const d of new Set(days)) p.sadd(REVIEW_DAYS_KEY, d);
   for (const d of unfinished) p.sadd(UNFINISHED_KEY, d);
   await p.exec();
+}
+
+// ---- 練習時段 ----
+const ANSWERS_KEY = "wq:answers"; // sorted set：每次作答一筆 "時間戳:題目 id"，score = 時間戳
+const ANSWERS_SINCE_KEY = "wq:answers:since"; // 開始完整記錄的時間；更早的只補得到部分紀錄
+
+interface AnswerTime {
+  id: string;
+  t: number;
+}
+
+function lastAnswer(q: WrongQuestion): AnswerTime[] {
+  return q.lastReviewedAt ? [{ id: q.id, t: Date.parse(q.lastReviewedAt) }] : [];
+}
+
+/** 同一筆重複加入不會多算。 */
+async function addAnswers(answers: AnswerTime[]): Promise<void> {
+  if (answers.length === 0) return;
+  const [first, ...rest] = answers.map(({ id, t }) => ({ score: t, member: `${t}:${id}` }));
+  await redis().zadd(ANSWERS_KEY, first, ...rest);
+}
+
+/** 第一次讀取時，用每題最後一次作答的時間補上舊紀錄。回傳開始完整記錄的時間。 */
+async function ensureAnswerLog(): Promise<number> {
+  const since = await redis().get<number>(ANSWERS_SINCE_KEY);
+  if (since) return since;
+  const now = Date.now();
+  await addAnswers((await listQuestions()).flatMap(lastAnswer));
+  await redis().set(ANSWERS_SINCE_KEY, now, { nx: true });
+  return now;
+}
+
+async function readAnswers(): Promise<AnswerTime[]> {
+  const members = await redis().zrange<string[]>(ANSWERS_KEY, 0, -1);
+  return members.map((m) => {
+    const i = m.indexOf(":");
+    return { t: Number(m.slice(0, i)), id: m.slice(i + 1) };
+  });
+}
+
+/** 每次作答的時間，由早到晚。 */
+export async function getAnswerTimes(): Promise<number[]> {
+  await ensureAnswerLog();
+  return (await readAnswers()).map((a) => a.t);
+}
+
+/** 補上手機留著的舊作答紀錄；手機和伺服器的時間會差一點，同一題五分鐘內視為同一次。 */
+export async function addOldAnswers(answers: AnswerTime[]): Promise<void> {
+  const since = await ensureAnswerLog();
+  const known = await readAnswers();
+  await addAnswers(
+    answers.filter((a) => a.t < since && !known.some((k) => k.id === a.id && Math.abs(k.t - a.t) < 5 * 60_000)),
+  );
 }
 
 // ---- 專案 ----

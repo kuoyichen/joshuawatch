@@ -7,6 +7,7 @@ import { IS_PAGES } from "@/lib/site";
 import { NotifyToggle } from "@/components/NotifyToggle";
 import { useProjects } from "@/lib/project-cache";
 import { ReviewCalendar } from "@/components/ReviewCalendar";
+import { PracticeChart } from "@/components/PracticeChart";
 import { UploadChart } from "@/components/UploadChart";
 import { useTodayEntries } from "@/lib/review-session";
 
@@ -105,6 +106,7 @@ export default function Home() {
       {questions !== null && (
         <>
           <ReviewCalendar questions={questions} />
+          <PracticeChart />
           <UploadChart questions={questions} />
         </>
       )}
