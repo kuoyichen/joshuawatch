@@ -25,11 +25,6 @@ export function cropToCanvas(img: HTMLImageElement, crop: PercentCrop): HTMLCanv
   return canvas;
 }
 
-/** 把照片上框選的範圍截成 JPEG。 */
-export function cropToBlob(img: HTMLImageElement, crop: PercentCrop): Promise<Blob> {
-  return toJpeg(cropToCanvas(img, crop));
-}
-
 /** 把框選的幾段依順序由上到下接成一張 JPEG。 */
 export function joinToBlob(parts: HTMLCanvasElement[]): Promise<Blob> {
   if (parts.length === 1) return toJpeg(parts[0]);
@@ -52,8 +47,9 @@ export function joinToBlob(parts: HTMLCanvasElement[]): Promise<Blob> {
   return toJpeg(canvas);
 }
 
-function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("裁切失敗"))), "image/jpeg", 0.9),
-  );
+async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
+  // 不用 toBlob：它會等瀏覽器有空才編碼，有時要等上好幾秒
+  const [head, data] = canvas.toDataURL("image/jpeg", 0.9).split(",");
+  if (!head.startsWith("data:image/jpeg") || !data) throw new Error("裁切失敗");
+  return new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: "image/jpeg" });
 }

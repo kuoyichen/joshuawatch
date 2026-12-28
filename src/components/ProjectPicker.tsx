@@ -79,10 +79,12 @@ export function ProjectPicker({
 
 export function Chip({
   active,
+  disabled,
   onClick,
   children,
 }: {
   active: boolean;
+  disabled?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -90,7 +92,8 @@ export function Chip({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-full px-3 py-1 border whitespace-nowrap ${
+      disabled={disabled}
+      className={`rounded-full px-3 py-1 border whitespace-nowrap disabled:opacity-40 ${
         active ? "bg-slate-900 border-slate-900 text-white" : "border-slate-200 text-slate-600"
       }`}
     >

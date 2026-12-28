@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
   const subjectHint = String(form.get("subject") ?? "").trim();
   const note = String(form.get("note") ?? "").trim();
   const projectId = String(form.get("projectId") ?? "").trim() || null;
+  const parts = Number(form.get("parts")) || 1; // 照片由幾段接成
 
   const upload = await readUpload(form.get("image"));
   if ("error" in upload) return NextResponse.json({ error: upload.error }, { status: upload.status });
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   try {
     const [blob, rec] = await Promise.all([
       putImage(`wrong-questions/${createdAt.slice(0, 10)}/${id}.${ext}`, bytes, mediaType),
-      recognizeQuestion(base64, mediaType, { subject: subjectHint, note }),
+      recognizeQuestion(base64, mediaType, { subject: subjectHint, note, parts }),
     ]);
 
     const q: WrongQuestion = {
