@@ -456,11 +456,12 @@ const VariantCheckSchema = z.object({
   answerText: AnswerFields.answerText,
 });
 
-/** 獨立驗算類似題：不提供出題時的答案，自己重新解一次，並檢查題目本身有沒有問題。 */
-export async function checkVariant(
+/** 給審題用的題目內容：沿用原圖時附上照片。 */
+function variantContent(
   v: VariantContent,
-  image?: { base64: string; mediaType: ImageMediaType },
-): Promise<z.infer<typeof VariantCheckSchema>> {
+  image: { base64: string; mediaType: ImageMediaType } | undefined,
+  extra = "",
+): Anthropic.Beta.BetaContentBlockParam[] {
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (image) {
     content.push({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } });
@@ -473,11 +474,19 @@ export async function checkVariant(
       v.options.length
         ? `${v.multipleAnswers ? "多選題" : "單選題"}，選項（索引從 0 開始）：\n${v.options.map((o, i) => `${i}: ${labeledOption(o, i)}`).join("\n")}`
         : "（非選擇題）",
+      extra,
     ]
       .filter(Boolean)
       .join("\n"),
   });
+  return content;
+}
 
+/** 獨立驗算類似題：不提供出題時的答案，自己重新解一次，並檢查題目本身有沒有問題。 */
+export async function checkVariant(
+  v: VariantContent,
+  image?: { base64: string; mediaType: ImageMediaType },
+): Promise<z.infer<typeof VariantCheckSchema>> {
   const response = await anthropic().beta.messages.parse({
     model: MODEL,
     max_tokens: 16000,
@@ -486,12 +495,38 @@ export async function checkVariant(
     system:
       "你是嚴格的審題老師。這一題是別人剛出的，還沒有人檢查過，可能有錯。請自己從頭完整解一次，選擇題要逐一判斷每個選項，再檢查題目本身：條件是否充足、不矛盾，答案是否唯一，提到的知識是否正確，圖和文字是否相符。發現問題就寫在 problem，不要替題目找理由。",
     output_config: { format: zodOutputFormat(VariantCheckSchema) },
-    messages: [{ role: "user", content }],
+    messages: [{ role: "user", content: variantContent(v, image) }],
   });
 
   if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error("無法驗算類似題");
   const check = cleanOptions(response.parsed_output, v.options.length);
   return { ...check, problem: check.problem.trim() };
+}
+
+/** 檢查類似題的詳解有沒有寫錯；回傳錯誤的說明，沒有問題則為空字串。答案要先用 checkVariant 核對過。 */
+export async function checkVariantExplanation(
+  v: VariantContent,
+  image?: { base64: string; mediaType: ImageMediaType },
+): Promise<string> {
+  const answer = v.options.length
+    ? v.correctOptions.map((i) => labeledOption(v.options[i], i)).join("、")
+    : v.answerText;
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system:
+      "你是嚴格的審稿老師，負責檢查詳解會不會教錯學生。請逐句查核：每個計算步驟、每個選項對或錯的理由、提到的定義、用語和知識是否正確，推論能不能得到答案，選項代號有沒有對錯。只要有一處錯誤，或有你無法確定正確的知識，就寫在 problem。只是可以寫得更好、更詳細的地方不算問題。",
+    output_config: {
+      format: zodOutputFormat(
+        z.object({ problem: z.string().describe("詳解哪裡有錯、正確的應該是什麼；沒有問題則為空字串") }),
+      ),
+    },
+    messages: [{ role: "user", content: variantContent(v, image, `正確答案：${answer}\n要檢查的詳解：${v.explanation}`) }],
+  });
+  if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error("無法檢查類似題的詳解");
+  return response.parsed_output.problem.trim();
 }
 
 const GradeSchema = z.object({

@@ -1,5 +1,5 @@
 import { readImage } from "./blob";
-import { checkVariant, createVariant, gradeTextAnswer } from "./recognize";
+import { checkVariant, checkVariantExplanation, createVariant, gradeTextAnswer } from "./recognize";
 import { redis } from "./redis";
 import { isChoiceCorrect, normalizeAnswer } from "./review-logic";
 import { getQuestion, listQuestions, saveQuestion } from "./store";
@@ -22,7 +22,7 @@ async function sameAnswer(v: VariantContent, check: Pick<VariantContent, "correc
   return grade.correct;
 }
 
-/** 出一題類似題，再另外請 AI 在不知道答案的情況下重算；題目有問題或答案不一致就重出一次，還是不行回傳 null。 */
+/** 出一題類似題，再另外請 AI 在不知道答案的情況下重算，最後檢查詳解；有一關沒過就重出一次，還是不行回傳 null。 */
 async function makeVariant(q: WrongQuestion): Promise<VariantContent | null> {
   const started = Date.now();
   const image = await readImage(q);
@@ -38,8 +38,13 @@ async function makeVariant(q: WrongQuestion): Promise<VariantContent | null> {
       console.warn("類似題驗算發現問題", q.id, check.problem);
       continue;
     }
-    if (await sameAnswer(v, check)) return v;
-    console.warn("類似題兩次答案不一致", q.id);
+    if (!(await sameAnswer(v, check))) {
+      console.warn("類似題兩次答案不一致", q.id);
+      continue;
+    }
+    const mistake = await checkVariantExplanation(v, v.usesFigure ? image : undefined);
+    if (!mistake) return v;
+    console.warn("類似題詳解有誤", q.id, mistake);
   }
   return null;
 }
