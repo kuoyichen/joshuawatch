@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { labeledOption } from "./options";
+import type { VariantContent, WrongQuestion } from "./types";
 
 const MODEL = "claude-sonnet-5-5";
 
@@ -377,6 +378,120 @@ export async function recognizeExplanation(
   if (response.stop_reason === "refusal") throw new Error("模型拒絕處理這張圖片");
   if (!response.parsed_output) throw new Error("無法解析辨識結果");
   return cleanOptions(response.parsed_output, q.options.length);
+}
+
+const VariantSchema = z.object({
+  suitable: z.boolean().describe("能不能出一題觀念相同、答案確定無誤的類似題；沒有把握就填 false，其他欄位留空"),
+  usesFigure: z.boolean().describe("新題是否沿用原題的圖；不需要看圖就能作答時為 false"),
+  questionText: z.string().describe("新題的題目文字，不含選項"),
+  options: z.array(z.string()).describe("新題的選項，數量和標號格式與原題相同；非選擇題為空陣列"),
+  explanation: AnswerFields.explanation,
+  multipleAnswers: MultipleAnswers,
+  correctOptions: AnswerFields.correctOptions,
+  answerText: AnswerFields.answerText,
+});
+
+/** 依錯題出一題類似題；不適合出時回傳 null。出好的題目要再用 checkVariant 驗算過才能給學生。 */
+export async function createVariant(
+  q: WrongQuestion,
+  canUseFigure: boolean,
+  image?: { base64: string; mediaType: ImageMediaType },
+): Promise<VariantContent | null> {
+  const answer = q.options.length
+    ? (q.correctOptions ?? []).map((i) => labeledOption(q.options[i], i)).join("\n")
+    : (q.answerText ?? "");
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (image) {
+    content.push({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } });
+  }
+  content.push({
+    type: "text",
+    text: [
+      "請依這道錯題出一題類似題。照片是原題（上面學生的作答通常是錯的）。",
+      `科目／單元：${q.subject}／${q.topic}`,
+      q.keyConcepts.length ? `要考的觀念：${q.keyConcepts.join("、")}` : "",
+      `原題：${q.questionText}`,
+      q.options.length ? `選項：\n${q.options.map(labeledOption).join("\n")}` : "（非選擇題）",
+      `原題的正確答案：\n${answer}`,
+      q.explanation && !q.explanationStale ? `原題的解析：${q.explanation}` : "",
+      canUseFigure
+        ? "原題的圖可以原封不動地沿用。"
+        : "這題沒有圖可以沿用，新題必須只靠文字就能作答，usesFigure 一律為 false。",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
+
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: `你是細心的老師，負責依學生的錯題出一題類似題，確認他真的懂觀念，而不是記得原題的答案。
+- 考同一個觀念，難度、題型和選項數量與原題相同；換掉數字、情境或問法，讓答案和原題不同。
+- 選項的標號格式照原題，正確選項的位置不要刻意和原題一樣；錯誤選項要對應學生常見的錯誤。原題是單選就只能有一個正確選項。
+- 題目的條件要充足、不互相矛盾，答案只有一種。數字要合理，算得出乾淨的結果。
+- 只用課本上確定的知識，不要杜撰史實、作者、文句出處、實驗數據或字詞用法。
+- 新題要能單獨作答，不能提到「原題」或「上一題」。
+- 圖只能原封不動地沿用，不能要求修改或另外畫圖。沿用時 usesFigure 設為 true，題目裡提到圖的名稱要和原題相同，圖上印的數字和條件不能與新題矛盾，並換一個問法。
+- 不沿用圖時 usesFigure 設為 false，題目和選項都不能提到圖或表，需要的條件全部用文字寫清楚。
+- 原題非看圖不可、又沒辦法換問法，或你沒有把握新題完全正確時，suitable 設為 false。
+- 先完整算過一遍，確認答案後再填正確答案。
+- 題目語言與原題相同，解析用繁體中文（台灣用語）。數學式一律寫成以 $ 包起來的 LaTeX（例如 $x_1$、$2^x$、$\\log_2 x$）。
+- ${OPTION_REFERENCE_RULE}`,
+    output_config: { format: zodOutputFormat(VariantSchema) },
+    messages: [{ role: "user", content }],
+  });
+
+  if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error("無法產生類似題");
+  const { suitable, ...variant } = cleanOptions(response.parsed_output, response.parsed_output.options.length);
+  return suitable ? variant : null;
+}
+
+const VariantCheckSchema = z.object({
+  problem: z
+    .string()
+    .describe("題目的問題，例如條件不足或矛盾、沒有正確選項、單選題有兩個選項都對、知識內容有誤；沒有問題則為空字串"),
+  correctOptions: AnswerFields.correctOptions,
+  answerText: AnswerFields.answerText,
+});
+
+/** 獨立驗算類似題：不提供出題時的答案，自己重新解一次，並檢查題目本身有沒有問題。 */
+export async function checkVariant(
+  v: VariantContent,
+  image?: { base64: string; mediaType: ImageMediaType },
+): Promise<z.infer<typeof VariantCheckSchema>> {
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (image) {
+    content.push({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } });
+  }
+  content.push({
+    type: "text",
+    text: [
+      image ? "照片裡只有圖和這一題有關；照片上印的題目是另一題，學生的作答也不用理會。" : "",
+      `題目：${v.questionText}`,
+      v.options.length
+        ? `${v.multipleAnswers ? "多選題" : "單選題"}，選項（索引從 0 開始）：\n${v.options.map((o, i) => `${i}: ${labeledOption(o, i)}`).join("\n")}`
+        : "（非選擇題）",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
+
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system:
+      "你是嚴格的審題老師。這一題是別人剛出的，還沒有人檢查過，可能有錯。請自己從頭完整解一次，選擇題要逐一判斷每個選項，再檢查題目本身：條件是否充足、不矛盾，答案是否唯一，提到的知識是否正確，圖和文字是否相符。發現問題就寫在 problem，不要替題目找理由。",
+    output_config: { format: zodOutputFormat(VariantCheckSchema) },
+    messages: [{ role: "user", content }],
+  });
+
+  if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error("無法驗算類似題");
+  const check = cleanOptions(response.parsed_output, v.options.length);
+  return { ...check, problem: check.problem.trim() };
 }
 
 const GradeSchema = z.object({

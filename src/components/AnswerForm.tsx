@@ -24,17 +24,21 @@ interface Result {
 
 /** 作答區：選擇題勾選選項，非選擇題填寫答案；提交後顯示批改結果與解析。也可以不作答，直接算答對。 */
 export function AnswerForm({
-  q,
+  q: original,
+  variant,
   onGraded,
   onAnswered,
   onNext,
 }: {
   q: WrongQuestion;
+  /** 改做類似題時，換成一般題目格式的類似題；作答結果仍記在原題 q 上。 */
+  variant?: WrongQuestion | null;
   onGraded?: (updated: WrongQuestion) => void;
   /** 批改結果出來時呼叫（answer 是學生作答的文字，給成果報告用）。 */
   onAnswered?: (correct: boolean, answer: string) => void;
   onNext: () => void;
 }) {
+  const q = variant ?? original;
   const multi = isMulti(q);
   const [selected, setSelected] = useState<number[]>([]);
   const [text, setText] = useState("");
@@ -71,7 +75,7 @@ export function AnswerForm({
       else if (normalizeAnswer(text) === normalizeAnswer(q.answerText ?? "")) instant = true;
     }
     if (instant !== null) {
-      const local = withReview(q, instant);
+      const local = withReview(original, instant);
       setResult({ correct: instant, feedback: "", question: local });
       onGraded?.(local);
       onAnswered?.(instant, answer);
@@ -81,7 +85,10 @@ export function AnswerForm({
       const res = await fetch(apiUrl(`/api/questions/${q.id}/answer`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(q.options.length ? { selected } : { text }),
+        body: JSON.stringify({
+          ...(q.options.length ? { selected } : { text }),
+          ...(variant && { variant: original.variant?.createdAt }),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "批改失敗");
@@ -99,7 +106,7 @@ export function AnswerForm({
   /** 觀念已經會了、不想花時間算完：不用作答，直接記為答對，並顯示答案和解析供核對。 */
   async function markCorrect() {
     const picked = selected;
-    const local = withReview(q, true);
+    const local = withReview(original, true);
     setBusy(true);
     setError("");
     setSelected(q.correctOptions ?? []); // 正確選項用「答對」的綠框顯示
@@ -113,7 +120,7 @@ export function AnswerForm({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "儲存失敗");
-      setSelected(data.question.correctOptions ?? []);
+      setSelected((variant ?? (data.question as WrongQuestion)).correctOptions ?? []);
       setResult({ correct: true, feedback: "", question: data.question, selfMarked: true });
       onGraded?.(data.question);
       onAnswered?.(true, "觀念會了，直接算答對（沒有作答）");
@@ -121,14 +128,14 @@ export function AnswerForm({
       // 沒存到就還原成未作答，讓學生可以再按一次
       setSelected(picked);
       setResult(null);
-      onGraded?.(q);
+      onGraded?.(original);
       setError(`沒有存到（${e instanceof Error ? e.message : "儲存失敗"}），請再按一次`);
     } finally {
       setBusy(false);
     }
   }
 
-  const graded = result?.question;
+  const graded = result ? (variant ?? result.question) : undefined;
   const correctSet = new Set(graded?.correctOptions ?? []);
   const canSubmit = q.options.length ? selected.length > 0 : text.trim().length > 0;
 
@@ -260,9 +267,11 @@ export function AnswerForm({
           <button onClick={onNext} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-medium">
             下一題 →
           </button>
-          <Link href={questionHref(q.id)} className="block text-center text-xs text-slate-400 underline">
-            答案有誤？到詳細頁修改
-          </Link>
+          {!variant && (
+            <Link href={questionHref(q.id)} className="block text-center text-xs text-slate-400 underline">
+              答案有誤？到詳細頁修改
+            </Link>
+          )}
         </div>
       )}
     </div>

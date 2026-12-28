@@ -39,6 +39,7 @@ export interface WrongQuestion {
     figures: { label: string; box: { x: number; y: number; w: number; h: number }; hidden?: boolean }[];
   };
   explanationStale?: boolean; // 答案改過、但解析還是依舊答案寫的
+  variant?: Variant; // 第 7 天複習改出的類似題
   note: string; // 使用者備註
   projectId?: string | null; // 使用者自訂的專案（例如「第二次段考」）；沒有則為未分類
   // 複習紀錄
@@ -51,6 +52,25 @@ export interface WrongQuestion {
   nextReviewAt?: string | null; // 下次該複習的時間；null 表示已完成全部階段
   mastered: boolean;
 }
+
+/** AI 依錯題出的類似題：觀念相同，數字或情境不同。 */
+export interface VariantContent {
+  questionText: string;
+  options: string[];
+  multipleAnswers: boolean;
+  correctOptions: number[];
+  answerText: string;
+  explanation: string;
+  usesFigure: boolean; // 沿用原題的圖
+}
+
+/**
+ * ready：驗算通過，可以拿來複習；reported：使用者回報有問題，不再出；
+ * failed：出不了合適的題目或驗算沒過，維持複習原題。
+ */
+export type Variant =
+  | ({ status: "ready" | "reported"; createdAt: string } & VariantContent)
+  | { status: "failed"; createdAt: string };
 
 /** 從講義拍下來的觀念重點（觀念寶典）。 */
 export interface Concept {

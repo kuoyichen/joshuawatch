@@ -11,6 +11,8 @@ import { inProject, pickForReview } from "@/lib/review-logic";
 import { useProjects } from "@/lib/project-cache";
 import { recordSessionAnswer, useTodayEntries } from "@/lib/review-session";
 import { DailyReport } from "@/components/DailyReport";
+import { shouldUseVariant, variantQuestion } from "@/lib/variant";
+import { apiUrl, questionHref } from "@/lib/site";
 import { isDue, stageOf, STAGE_LABELS, STAGE_TIPS, TOTAL_STAGES } from "@/lib/schedule";
 
 /** 這次複習出過的一題；q 是挑題當下的內容，作答後不會跟著變，null 表示沒有題目了。 */
@@ -168,9 +170,9 @@ function Review() {
               key={step.key}
               q={step.q}
               hidden={i !== pos}
-              onAnswered={(correct, answer) => {
+              onAnswered={(correct, answer, variant) => {
                 setAnswered((prev) => new Set(prev).add(step.key));
-                if (mode !== "all") recordSessionAnswer({ id: step.q!.id, correct, answer });
+                if (mode !== "all") recordSessionAnswer({ id: step.q!.id, correct, answer, variant });
               }}
               onNext={() => loadNext(step.q!.id)}
             />
@@ -196,10 +198,28 @@ function ReviewItem({
 }: {
   q: WrongQuestion;
   hidden: boolean;
-  onAnswered: (correct: boolean, answer: string) => void;
+  onAnswered: (correct: boolean, answer: string, variant: boolean) => void;
   onNext: () => void;
 }) {
   const [showPhoto, setShowPhoto] = useState(false);
+  const [variant, setVariant] = useState(() => (shouldUseVariant(q) ? variantQuestion(q) : null));
+  const [answered, setAnswered] = useState(false);
+  const [report, setReport] = useState<"" | "sending" | "sent" | "failed">("");
+
+  /** 類似題有問題：以後不再出。還沒作答就直接換成原題。 */
+  async function reportVariant() {
+    setReport("sending");
+    try {
+      const res = await fetch(apiUrl(`/api/questions/${q.id}/variant/report`), { method: "POST" });
+      if (!res.ok) throw new Error();
+      upsertCachedQuestion((await res.json()).question);
+      setReport("sent");
+      if (!answered) setVariant(null);
+    } catch {
+      setReport("failed");
+    }
+  }
+
   return (
     <article hidden={hidden} className="space-y-5 pt-2">
       <Tags q={q} />
@@ -209,8 +229,11 @@ function ReviewItem({
           <p className="text-slate-500">{STAGE_TIPS[stageOf(q)]}</p>
         </div>
       )}
-      <QuestionBody q={q} showImage={showPhoto} showOptions={false} />
-      {!showPhoto && (
+      {variant && (
+        <p className="text-sm text-slate-500">這是 AI 依你的錯題出的類似題，觀念相同、內容不同。</p>
+      )}
+      <QuestionBody q={variant ?? q} showImage={showPhoto && !variant} showOptions={false} />
+      {!showPhoto && !variant && (
         <button onClick={() => setShowPhoto(true)} className="text-sm text-slate-900 underline">
           查看原始照片
         </button>
@@ -230,11 +253,29 @@ function ReviewItem({
         記錄於 {formatDateTime(q.createdAt)}・已複習 {q.reviewCount} 次，答對 {q.correctCount} 次
       </p>
       <AnswerForm
+        key={variant ? "variant" : "original"}
         q={q}
+        variant={variant}
         onGraded={upsertCachedQuestion}
-        onAnswered={onAnswered}
+        onAnswered={(correct, answer) => {
+          setAnswered(true);
+          onAnswered(correct, answer, !!variant);
+        }}
         onNext={onNext}
       />
+      {variant && (
+        <div className="flex justify-center gap-5 text-sm text-slate-500">
+          {answered && <Link href={questionHref(q.id)} className="underline">看原題</Link>}
+          {report === "sent" ? (
+            <span>已回報，下次改出原題</span>
+          ) : (
+            <button onClick={reportVariant} disabled={report === "sending"} className="underline disabled:opacity-50">
+              {answered ? "這題有問題，不再出" : "這題有問題，改做原題"}
+            </button>
+          )}
+        </div>
+      )}
+      {report === "failed" && <p className="text-center text-sm text-rose-600">沒有回報成功，請再按一次</p>}
       <button
         onClick={onNext}
         className="w-full text-sm text-slate-500"

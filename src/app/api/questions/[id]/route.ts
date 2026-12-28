@@ -3,6 +3,7 @@ import { deleteQuestion, getQuestion, saveQuestion } from "@/lib/store";
 import { isSameAnswer } from "@/lib/review-logic";
 import { withBoxes, withHidden, type Box } from "@/lib/figures";
 import { deleteImage } from "@/lib/blob";
+import { isVariantOutdated } from "@/lib/variant";
 
 export async function GET(_req: NextRequest, ctx: RouteContext<"/api/questions/[id]">) {
   const { id } = await ctx.params;
@@ -67,6 +68,7 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
   // 詳解被清空時，照片和附圖也一起拿掉
   const removedPhoto = updated.explanation ? undefined : q.explanationPhoto;
   if (removedPhoto) delete updated.explanationPhoto;
+  if (isVariantOutdated(q, updated)) delete updated.variant;
   await saveQuestion(updated);
   if (removedPhoto) await deleteImage(removedPhoto.imageUrl);
   return NextResponse.json({ question: updated });
