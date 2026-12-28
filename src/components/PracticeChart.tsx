@@ -27,5 +27,5 @@ export function PracticeChart() {
     const d = dayKey(s.start);
     counts.set(d, (counts.get(d) ?? 0) + s.count);
   }
-  return <DailyBars title={TITLE} counts={counts} barClass="bg-[#f3cf73]" />;
+  return <DailyBars title={TITLE} counts={counts} barClass="bg-[#9db6d3]" />;
 }
