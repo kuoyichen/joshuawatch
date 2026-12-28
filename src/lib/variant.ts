@@ -13,15 +13,22 @@ export function mainFigures(q: WrongQuestion) {
   return splitFigures(q.options, q.figures ?? []).main.filter(isVisible);
 }
 
+// 國語應用文（書信、柬帖、稱謂、題辭）的用語規矩很細，AI 出題容易教錯觀念，一律出原題
+const PRACTICAL_CHINESE_RE = /應用文|書信|柬帖|稱謂|提稱|請安|啟封|緘封|題辭|對聯|敬辭|謙辭/;
+
+function isPracticalChinese(q: WrongQuestion): boolean {
+  return /國語|國文/.test(q.subject) && PRACTICAL_CHINESE_RE.test([q.topic, ...q.keyConcepts].join(" "));
+}
+
 /** 這次複習要不要改出類似題。 */
 export function shouldUseVariant(q: WrongQuestion): boolean {
-  return q.variant?.status === "ready" && stageOf(q) === VARIANT_STAGE && isDue(q);
+  return !isPracticalChinese(q) && q.variant?.status === "ready" && stageOf(q) === VARIANT_STAGE && isDue(q);
 }
 
 /** 需要先準備類似題的題目，越早到期越前面。 */
 export function needingVariant(all: WrongQuestion[]): WrongQuestion[] {
   return all
-    .filter((q) => stageOf(q) === VARIANT_STAGE && !q.variant && !q.mastered && hasAnswer(q))
+    .filter((q) => stageOf(q) === VARIANT_STAGE && !q.variant && !q.mastered && hasAnswer(q) && !isPracticalChinese(q))
     .sort((a, b) => (nextReviewAt(a) ?? 0) - (nextReviewAt(b) ?? 0));
 }
 
