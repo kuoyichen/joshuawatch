@@ -3,6 +3,7 @@ import { getQuestion, saveReviewed, withReview } from "@/lib/store";
 import { ensureAnswer } from "@/lib/ensure-answer";
 import { gradeTextAnswer } from "@/lib/recognize";
 import { isChoiceCorrect, normalizeAnswer as normalize } from "@/lib/review-logic";
+import { variantQuestion } from "@/lib/variant";
 
 export const maxDuration = 120;
 
@@ -10,16 +11,21 @@ export const maxDuration = 120;
  * 提交作答並批改：
  * - 選擇題：送 { selected: number[] }，與正確選項完全相同才算對
  * - 非選擇題：送 { text: string }，先直接比對，不同時再請 Claude 判斷是否等價
+ * 做的是類似題時多送 variant（類似題的 createdAt），改用類似題的答案批改，結果一樣記在原題上
  */
 export async function POST(req: NextRequest, ctx: RouteContext<"/api/questions/[id]/answer">) {
   const { id } = await ctx.params;
   const found = await getQuestion(id);
   if (!found) return NextResponse.json({ error: "找不到這題" }, { status: 404 });
 
-  const body = (await req.json()) as { selected?: unknown; text?: unknown };
+  const body = (await req.json()) as { selected?: unknown; text?: unknown; variant?: unknown };
 
   try {
-    const q = await ensureAnswer(found);
+    const saved = await ensureAnswer(found);
+    const q = body.variant ? variantQuestion(saved) : saved;
+    if (!q || (body.variant && saved.variant?.createdAt !== body.variant)) {
+      return NextResponse.json({ error: "這題類似題已經換掉了，請重新整理" }, { status: 409 });
+    }
     let correct: boolean;
     let feedback = "";
 
@@ -41,7 +47,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/questions/[
       }
     }
 
-    const updated = withReview(q, correct);
+    const updated = withReview(saved, correct);
     await saveReviewed(found, updated);
     return NextResponse.json({ correct, feedback, question: updated });
   } catch (err) {

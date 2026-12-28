@@ -13,6 +13,7 @@ export interface SessionEntry {
   correct: boolean;
   answer: string; // 學生的作答（選擇題為選到的選項文字）
   at: string;
+  variant?: boolean; // 做的是類似題，不是原題
 }
 
 export interface AiReport {

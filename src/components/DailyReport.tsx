@@ -15,6 +15,7 @@ import {
   sessionSignature,
 } from "@/lib/review-session";
 import { apiUrl, questionHref } from "@/lib/site";
+import { variantQuestion } from "@/lib/variant";
 
 function correctAnswer(q: WrongQuestion) {
   if (q.options.length && q.correctOptions?.length) {
@@ -32,7 +33,11 @@ function correctAnswer(q: WrongQuestion) {
 export function DailyReport({ entries, questions }: { entries: SessionEntry[]; questions: WrongQuestion[] }) {
   const byId = new Map(questions.map((q) => [q.id, q]));
   const rows = entries
-    .map((e) => ({ e, q: byId.get(e.id) }))
+    .map((e) => {
+      const q = byId.get(e.id);
+      // 做的是類似題時，題目和答案都顯示類似題的
+      return { e, q: (e.variant && q && variantQuestion(q)) || q };
+    })
     .filter((r): r is { e: SessionEntry; q: WrongQuestion } => !!r.q);
   const wrong = rows.filter((r) => !r.e.correct);
   const right = rows.filter((r) => r.e.correct);
@@ -52,7 +57,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
       : fetch(apiUrl("/api/report"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: rows.map((r) => ({ id: r.e.id, correct: r.e.correct, answer: r.e.answer })) }),
+          body: JSON.stringify({ items: rows.map((r) => ({ id: r.e.id, correct: r.e.correct, answer: r.e.answer, variant: r.e.variant })) }),
         }).then(async (res) => {
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "產生報告失敗");
@@ -141,7 +146,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
                       <div className="mt-1 leading-relaxed text-slate-700"><Explanation q={q} /></div>
                     </details>
                   )}
-                  <p className="text-xs text-slate-400">明天會再出一次這題。</p>
+                  <p className="text-xs text-slate-400">{e.variant ? "這是類似題，明天會再練一次。" : "明天會再出一次這題。"}</p>
                 </li>
               );
             })}
