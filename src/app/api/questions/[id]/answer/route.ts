@@ -1,11 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { getQuestion, saveReviewed, withReview } from "@/lib/store";
 import { ensureAnswer } from "@/lib/ensure-answer";
 import { gradeTextAnswer } from "@/lib/recognize";
 import { isChoiceCorrect, normalizeAnswer as normalize } from "@/lib/review-logic";
-import { variantQuestion } from "@/lib/variant";
+import { variantQuestion, withVariantUsed } from "@/lib/variant";
+import { prepareVariant } from "@/lib/prepare-variants";
 
-export const maxDuration = 120;
+export const maxDuration = 300; // 批改後可能在背景準備下一題類似題
 
 /**
  * 提交作答並批改：
@@ -47,8 +48,12 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/questions/[
       }
     }
 
-    const updated = withReview(saved, correct);
+    const reviewed = withReview(saved, correct);
+    // 已精熟的題目，之前的類似題一定也做過了
+    const updated = body.variant || saved.mastered ? withVariantUsed(reviewed) : reviewed;
     await saveReviewed(found, updated);
+    // 還要再複習時，先在背景換一題新的類似題
+    after(() => prepareVariant(updated).catch((err) => console.error("準備類似題失敗", id, err)));
     return NextResponse.json({ correct, feedback, question: updated });
   } catch (err) {
     console.error("批改失敗", err);

@@ -116,7 +116,7 @@ export function AnswerForm({
       const res = await fetch(apiUrl(`/api/questions/${q.id}/review`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ result: "correct" }),
+        body: JSON.stringify({ result: "correct", ...(variant && { variant: original.variant?.createdAt }) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "儲存失敗");

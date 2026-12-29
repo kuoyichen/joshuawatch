@@ -405,6 +405,7 @@ export async function createVariant(
   q: WrongQuestion,
   canUseFigure: boolean,
   image?: { base64: string; mediaType: ImageMediaType },
+  previous?: Pick<VariantContent, "questionText" | "options"> | null,
 ): Promise<VariantContent | null> {
   const answer = q.options.length
     ? (q.correctOptions ?? []).map((i) => labeledOption(q.options[i], i)).join("\n")
@@ -423,6 +424,9 @@ export async function createVariant(
       q.options.length ? `選項：\n${q.options.map(labeledOption).join("\n")}` : "（非選擇題）",
       `原題的正確答案：\n${answer}`,
       q.explanation && !q.explanationStale ? `原題的解析：${q.explanation}` : "",
+      previous
+        ? `學生已經做過下面這題類似題，新題的數字、情境和答案都不能和它一樣：\n${[previous.questionText, ...previous.options.map(labeledOption)].join("\n")}`
+        : "",
       canUseFigure
         ? "原題的圖可以原封不動地沿用。"
         : "這題沒有圖可以沿用，新題必須只靠文字就能作答，usesFigure 一律為 false。",

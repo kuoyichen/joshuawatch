@@ -36,7 +36,7 @@ export function DailyReport({ entries, questions }: { entries: SessionEntry[]; q
     .map((e) => {
       const q = byId.get(e.id);
       // 做的是類似題時，題目和答案都顯示類似題的
-      return { e, q: (e.variant && q && variantQuestion(q)) || q };
+      return { e, q: (e.variant && q && variantQuestion(q, e.variant)) || q };
     })
     .filter((r): r is { e: SessionEntry; q: WrongQuestion } => !!r.q);
   const wrong = rows.filter((r) => !r.e.correct);

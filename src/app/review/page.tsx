@@ -59,6 +59,16 @@ function Review() {
     setSeenAll(all);
     const last = steps.at(-1);
     if (all && !last?.q) setSteps([...steps.slice(0, -1), { key: last?.key ?? 0, q: pick(all) }]);
+    else if (all) {
+      // 先用快取出了題，伺服器上已經換成新的類似題：還沒作答就換過去
+      const swapped = steps.map((s) => {
+        const latest = s.q && !answered.has(s.key) ? all.find((x) => x.id === s.q!.id) : undefined;
+        return latest && shouldUseVariant(latest) && latest.variant?.createdAt !== s.q!.variant?.createdAt
+          ? { ...s, q: latest }
+          : s;
+      });
+      if (swapped.some((s, i) => s !== steps[i])) setSteps(swapped);
+    }
   }
 
   const inScope = (all ?? []).filter((x) => (!subject || x.subject === subject) && inProject(x, project));
@@ -154,12 +164,12 @@ function Review() {
               新增錯題
             </Link>
           </div>
-          {mode !== "all" && <p className="text-xs text-slate-400">再練習會記錄對錯，但不會改變複習排程。</p>}
+          {mode !== "all" && <p className="text-xs text-slate-400">再練習會記錄對錯。已精熟的題目答錯，明天會重新複習。</p>}
         </div>
       )}
 
       {viewing?.q && mode === "all" && (
-        <p className="text-xs text-slate-400">自由練習：會記錄對錯，但不會改變複習排程。練完一輪會自動重新開始。</p>
+        <p className="text-xs text-slate-400">自由練習：會記錄對錯。今天到期的題目算完成今天的複習；已精熟的題目答錯，明天會重新複習。練完一輪會自動重新開始。</p>
       )}
 
       {/* 看過的題目留在畫面上但藏起來，回上一題時作答結果和詳解都還在 */}
@@ -167,7 +177,7 @@ function Review() {
         (step, i) =>
           step.q && (
             <ReviewItem
-              key={step.key}
+              key={`${step.key}:${step.q.variant?.createdAt ?? ""}`}
               q={step.q}
               hidden={i !== pos}
               onAnswered={(correct, answer, variant) => {
@@ -198,7 +208,7 @@ function ReviewItem({
 }: {
   q: WrongQuestion;
   hidden: boolean;
-  onAnswered: (correct: boolean, answer: string, variant: boolean) => void;
+  onAnswered: (correct: boolean, answer: string, variant?: string) => void;
   onNext: () => void;
 }) {
   const [showPhoto, setShowPhoto] = useState(false);
@@ -259,7 +269,7 @@ function ReviewItem({
         onGraded={upsertCachedQuestion}
         onAnswered={(correct, answer) => {
           setAnswered(true);
-          onAnswered(correct, answer, !!variant);
+          onAnswered(correct, answer, variant ? q.variant?.createdAt : undefined);
         }}
         onNext={onNext}
       />
