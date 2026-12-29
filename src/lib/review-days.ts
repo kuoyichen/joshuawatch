@@ -6,11 +6,14 @@ import { sessionDays } from "./review-session";
 import type { WrongQuestion } from "./types";
 import { apiUrl } from "@/lib/site";
 
-const STORAGE_KEY = "wq:review-days:v2";
+const STORAGE_KEY = "wq:review-days:v3";
 
 interface ReviewDays {
   days: string[];
   unfinished?: string[]; // 有到期題目沒做完的日期（之後才補做的題目，伺服器會記住拖過哪些天）
+  done?: Record<string, number>; // 每天做完幾題到期的題目
+  left?: Record<string, number>; // 每天沒做、後來才補做的題數（不含現在還沒做的）
+  countsSince?: string; // 開始記錄題數的日期
   since: string | null; // 開始記錄的日期；更早的日子沒有紀錄時，不能當成沒複習
 }
 
@@ -34,11 +37,14 @@ function localDays(questions: WrongQuestion[]): string[] {
   return [...new Set([...reviewed, ...sessionDays()])];
 }
 
-/** 現在還沒做的到期題目，讓哪些日子沒做完（包含今天）。 */
-function pendingDays(questions: WrongQuestion[]): string[] {
-  const days = questions.flatMap((q) => overdueDays(q));
-  if (questions.some((q) => isDue(q))) days.push(dayKey());
-  return [...new Set(days)];
+/** 現在還沒做的到期題目，讓哪些日子沒做完、各剩幾題（包含今天）。 */
+function pendingDays(questions: WrongQuestion[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  const today = dayKey();
+  for (const q of questions.filter((x) => isDue(x))) {
+    for (const d of [...overdueDays(q), today]) counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  return counts;
 }
 
 /**
@@ -50,7 +56,7 @@ export function useReviewDays(questions: WrongQuestion[]) {
   const local = useMemo(() => localDays(questions), [questions]);
   const localKey = local.join(",");
   const pending = useMemo(() => pendingDays(questions), [questions]);
-  const pendingKey = pending.join(",");
+  const pendingKey = [...pending].join(";");
 
   useEffect(() => {
     let cancelled = false;
@@ -81,6 +87,14 @@ export function useReviewDays(questions: WrongQuestion[]) {
   }, [localKey, pendingKey]); // 補做拖欠的題目後要重新拿伺服器記下的「沒做完」日期
 
   const days = useMemo(() => new Set([...saved.days, ...local]), [saved, local]);
-  const unfinished = useMemo(() => new Set([...(saved.unfinished ?? []), ...pending]), [saved, pending]);
-  return { days, unfinished, since: saved.since };
+  const unfinished = useMemo(() => new Set([...(saved.unfinished ?? []), ...pending.keys()]), [saved, pending]);
+
+  /** 某天到期的題目做完幾題、共幾題；開始記錄題數之前的日子為 null。 */
+  function progress(day: string): { done: number; total: number } | null {
+    if (!saved.countsSince || day < saved.countsSince) return null;
+    const done = saved.done?.[day] ?? 0;
+    return { done, total: done + (saved.left?.[day] ?? 0) + (pending.get(day) ?? 0) };
+  }
+
+  return { days, unfinished, progress, since: saved.since };
 }

@@ -13,11 +13,21 @@ function shiftMonth(month: string, n: number) {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
 
+const TRIANGLE = "M8 3l5.5 9.5h-11z";
 const MARKS = {
   done: { color: "text-emerald-600", path: "M3 8.5l3.5 3.5L13 4.5", label: "全部做完" },
-  partial: { color: "text-yellow-500", path: "M8 3l5.5 9.5h-11z", label: "有複習，沒做完" },
+  most: { color: "text-lime-500", path: TRIANGLE, label: "2/3 以上" },
+  some: { color: "text-yellow-400", path: TRIANGLE, label: "1/3 以上" },
+  few: { color: "text-orange-500", path: TRIANGLE, label: "做完不到 1/3" },
   missed: { color: "text-rose-400", path: "M4 4l8 8M12 4l-8 8", label: "沒複習" },
 } as const;
+
+/** 沒做完的日子依完成比例分三級；查不到題數的舊日子用中間的黃色。 */
+function partialKind(p: { done: number; total: number } | null): keyof typeof MARKS {
+  if (!p || p.total === 0) return "some";
+  if (p.done * 3 >= p.total * 2) return "most";
+  return p.done * 3 >= p.total ? "some" : "few";
+}
 
 function Mark({ kind }: { kind: keyof typeof MARKS }) {
   return (
@@ -36,9 +46,9 @@ function Mark({ kind }: { kind: keyof typeof MARKS }) {
   );
 }
 
-/** 複習日曆：當天的題目全部做完打勾，有複習但沒做完是三角形，沒複習打叉。今天還沒過完，沒複習前先不打叉。 */
+/** 複習日曆：當天的題目全部做完打勾，有複習但沒做完是三角形（顏色看做完多少），沒複習打叉。今天還沒過完，沒複習前先不打叉。 */
 export function ReviewCalendar({ questions }: { questions: WrongQuestion[] }) {
-  const { days, unfinished, since } = useReviewDays(questions);
+  const { days, unfinished, progress, since } = useReviewDays(questions);
   const today = dayKey();
   const thisMonth = today.slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
@@ -93,10 +103,14 @@ export function ReviewCalendar({ questions }: { questions: WrongQuestion[] }) {
         </div>
         <ol className="grid grid-cols-7">
           {cells.map((d, i) => {
+            const partial = days.has(d) && unfinished.has(d);
+            const p = partial ? progress(d) : null;
             const kind = days.has(d)
-              ? unfinished.has(d) ? "partial" : "done"
+              ? partial ? partialKind(p) : "done"
               : since !== null && d >= since && d < today ? "missed" : null;
-            const status = kind ? MARKS[kind].label : d === today ? "今天還沒複習" : "沒有紀錄";
+            const status = partial
+              ? `有複習，沒做完${p ? `（${p.done}/${p.total} 題）` : ""}`
+              : kind ? MARKS[kind].label : d === today ? "今天還沒複習" : "沒有紀錄";
             return (
               <li
                 key={d}
@@ -117,14 +131,18 @@ export function ReviewCalendar({ questions }: { questions: WrongQuestion[] }) {
             );
           })}
         </ol>
-        <ul className="mt-2 flex justify-center gap-4 text-xs text-slate-400">
-          {(["done", "partial", "missed"] as const).map((k) => (
-            <li key={k} className="flex items-center gap-1">
-              <Mark kind={k} />
-              {MARKS[k].label}
-            </li>
+        <div className="mt-2 space-y-1.5 text-xs text-slate-400">
+          {([["done", "missed"], ["few", "some", "most"]] as const).map((row) => (
+            <ul key={row[0]} className="flex justify-center gap-4">
+              {row.map((k) => (
+                <li key={k} className="flex items-center gap-1">
+                  <Mark kind={k} />
+                  {MARKS[k].label}
+                </li>
+              ))}
+            </ul>
           ))}
-        </ul>
+        </div>
         {hasUnknown && (
           <p className="mt-2 text-xs text-slate-400">
             {Number(since!.slice(5, 7))}/{Number(since!.slice(8))} 才開始記錄，更早的日子留白表示查不到紀錄。

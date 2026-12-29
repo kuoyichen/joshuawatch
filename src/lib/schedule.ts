@@ -65,6 +65,16 @@ export function overdueDays(q: WrongQuestion, now = Date.now()): string[] {
   return days;
 }
 
+/** 看排程判斷今天是不是做了到期的複習：做過的話，下次複習日會是從今天起算的間隔。 */
+export function finishedToday(q: WrongQuestion, now = Date.now()): boolean {
+  const today = startOfTaipeiDay(now);
+  if (!q.lastReviewedAt || Date.parse(q.lastReviewedAt) < today) return false;
+  const next = nextReviewAt(q);
+  const stage = stageOf(q);
+  if (next === null || next === today + DAY_MS) return true;
+  return stage > 0 && next === today + (STAGE_DAYS[stage] - STAGE_DAYS[stage - 1]) * DAY_MS;
+}
+
 /**
  * 作答後更新排程。只有在「到期」時作答才會推進階段；
  * 還沒到期時作答不影響排程，但已精熟的題目答錯，隔天要從最後一關重新複習。
