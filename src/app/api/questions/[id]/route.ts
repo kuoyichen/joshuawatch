@@ -68,7 +68,10 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/questions/
   // 詳解被清空時，照片和附圖也一起拿掉
   const removedPhoto = updated.explanation ? undefined : q.explanationPhoto;
   if (removedPhoto) delete updated.explanationPhoto;
-  if (isVariantOutdated(q, updated)) delete updated.variant;
+  if (isVariantOutdated(q, updated)) {
+    delete updated.variant;
+    delete updated.pastVariant;
+  }
   await saveQuestion(updated);
   if (removedPhoto) await deleteImage(removedPhoto.imageUrl);
   return NextResponse.json({ question: updated });

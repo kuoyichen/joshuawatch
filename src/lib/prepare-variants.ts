@@ -26,11 +26,12 @@ async function sameAnswer(v: VariantContent, check: Pick<VariantContent, "correc
 async function makeVariant(q: WrongQuestion): Promise<VariantContent | null> {
   const started = Date.now();
   const image = await readImage(q);
+  const previous = variantQuestion(q); // 做過的類似題，新的不能和它一樣
   const canUseFigure = mainFigures(q).length > 0;
   if (canUseFigure && !image) throw new Error("讀不到原始照片"); // 不記成出不了，之後再試
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0 && Date.now() - started > RETRY_BEFORE_MS) break;
-    const v = await createVariant(q, canUseFigure, image);
+    const v = await createVariant(q, canUseFigure, image, previous);
     if (!v) return null; // 這題不適合改成類似題
     if (!isWellFormed(q, v)) continue;
     const check = await checkVariant(v, v.usesFigure ? image : undefined);
@@ -49,24 +50,27 @@ async function makeVariant(q: WrongQuestion): Promise<VariantContent | null> {
   return null;
 }
 
-async function prepare(q: WrongQuestion): Promise<void> {
-  const locked = await redis().set(`wq:variant-lock:${q.id}`, 1, { nx: true, ex: LOCK_SECONDS });
+/** 替一題準備類似題；已經有還沒做過的就不用。 */
+export async function prepareVariant(q: WrongQuestion): Promise<void> {
+  if (needingVariant([q]).length === 0) return;
+  const locked = await redis().set(`wq:variant-lock:${q.id}:${q.variant?.createdAt ?? ""}`, 1, { nx: true, ex: LOCK_SECONDS });
   if (!locked) return;
   const content = await makeVariant(q);
   // 出題要花一點時間，存檔前重新讀一次；期間題目改過就不用這一份
   const latest = await getQuestion(q.id);
-  if (!latest || latest.variant || isVariantOutdated(q, latest)) return;
+  if (!latest || (latest.variant && latest.variant.status !== "used") || isVariantOutdated(q, latest)) return;
   const createdAt = new Date().toISOString();
   await saveQuestion({
     ...latest,
     variant: content ? { status: "ready", createdAt, ...content } : { status: "failed", createdAt },
+    pastVariant: latest.variant,
   });
 }
 
 /** 替快到第 7 天複習的題目先準備好類似題（每小時的排程在背景呼叫）。 */
 export async function prepareVariants(): Promise<void> {
   const batch = needingVariant(await listQuestions()).slice(0, BATCH);
-  await Promise.all(batch.map((q) => prepare(q).catch((err) => console.error("準備類似題失敗", q.id, err))));
+  await Promise.all(batch.map((q) => prepareVariant(q).catch((err) => console.error("準備類似題失敗", q.id, err))));
 }
 
 /** 使用者回報類似題有問題：之後改回出原題。 */

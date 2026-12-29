@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
       items.map(async (it) => {
         const saved = await getQuestion(String(it.id));
         if (!saved) return null;
-        const q = (it.variant ? variantQuestion(saved) : null) ?? saved;
+        const q = (it.variant ? variantQuestion(saved, it.variant) : null) ?? saved;
         return {
           id: q.id,
           subject: q.subject,

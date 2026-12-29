@@ -126,7 +126,7 @@ export default function Home() {
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-slate-400">答對才進入下一階段，答錯隔天再練。四次完成即精熟。</p>
+          <p className="mt-3 text-xs text-slate-400">答對才進入下一階段，答錯隔天再練。四次完成即精熟；精熟後練習時答錯，隔天會再複習。</p>
         </details>
       </section>
     </div>

@@ -65,11 +65,22 @@ export function overdueDays(q: WrongQuestion, now = Date.now()): string[] {
   return days;
 }
 
-/** 作答後更新排程。只有在「到期」時作答才會推進階段。 */
+/**
+ * 作答後更新排程。只有在「到期」時作答才會推進階段；
+ * 還沒到期時作答不影響排程，但已精熟的題目答錯，隔天要從最後一關重新複習。
+ */
 export function advanceSchedule(q: WrongQuestion, correct: boolean, now = Date.now()): WrongQuestion {
-  if (!isDue(q, now)) return q;
   const today = startOfTaipeiDay(now);
   const stage = stageOf(q);
+  if (!isDue(q, now)) {
+    if (correct || !q.mastered) return q;
+    return {
+      ...q,
+      stage: Math.min(stage, TOTAL_STAGES - 1),
+      nextReviewAt: new Date(today + DAY_MS).toISOString(),
+      mastered: false,
+    };
+  }
   if (!correct) {
     return { ...q, stage, nextReviewAt: new Date(today + DAY_MS).toISOString() };
   }

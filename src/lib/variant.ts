@@ -28,13 +28,21 @@ export function shouldUseVariant(q: WrongQuestion): boolean {
 /** 需要先準備類似題的題目，越早到期越前面。 */
 export function needingVariant(all: WrongQuestion[]): WrongQuestion[] {
   return all
-    .filter((q) => stageOf(q) === VARIANT_STAGE && !q.variant && !q.mastered && hasAnswer(q) && !isPracticalChinese(q))
+    .filter((q) => stageOf(q) === VARIANT_STAGE && (!q.variant || q.variant.status === "used") && !q.mastered && hasAnswer(q) && !isPracticalChinese(q))
     .sort((a, b) => (nextReviewAt(a) ?? 0) - (nextReviewAt(b) ?? 0));
 }
 
-/** 把類似題換成一般題目的格式，沿用原本顯示題目和批改的程式；沒有類似題時回傳 null。只用來顯示，不能存檔。 */
-export function variantQuestion(q: WrongQuestion): WrongQuestion | null {
-  const v = q.variant;
+/** 類似題做過了，之後再複習要換一題新的。 */
+export function withVariantUsed(q: WrongQuestion): WrongQuestion {
+  return q.variant?.status === "ready" ? { ...q, variant: { ...q.variant, status: "used" } } : q;
+}
+
+/**
+ * 把類似題換成一般題目的格式，沿用原本顯示題目和批改的程式；沒有類似題時回傳 null。只用來顯示，不能存檔。
+ * createdAt 指定哪一題類似題（可以是上一題做過的）；沒有指定就是目前這題。
+ */
+export function variantQuestion(q: WrongQuestion, createdAt?: unknown): WrongQuestion | null {
+  const v = typeof createdAt === "string" ? [q.variant, q.pastVariant].find((x) => x?.createdAt === createdAt) : q.variant;
   if (!v || v.status === "failed") return null;
   const { questionText, options, multipleAnswers, correctOptions, answerText, explanation, usesFigure } = v;
   return {
