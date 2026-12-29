@@ -1,5 +1,5 @@
 import { redis } from "./redis";
-import { dayKey, overdueDays } from "./schedule";
+import { dayKey, finishedToday, isDue, overdueDays } from "./schedule";
 import type { Concept, Project, WrongQuestion } from "./types";
 
 const INDEX_KEY = "wq:index"; // sorted set，score = 建立時間
@@ -20,7 +20,7 @@ export async function saveReviewed(before: WrongQuestion, after: WrongQuestion):
   await Promise.all([
     saveQuestion(after),
     // 日曆沒記到不影響作答結果，首頁打開時會再補
-    recordReviewDays(days, overdueDays(before)).catch((err) => console.error("複習日曆沒有記到", err)),
+    recordReviewDays(days, { left: overdueDays(before), done: isDue(before) }).catch((err) => console.error("複習日曆沒有記到", err)),
     addAnswers([...lastAnswer(before), ...lastAnswer(after)]).catch((err) => console.error("作答時間沒有記到", err)),
   ]);
 }
@@ -39,7 +39,7 @@ export async function listQuestions(): Promise<WrongQuestion[]> {
 
 export async function deleteQuestion(q: WrongQuestion): Promise<void> {
   // 題目刪掉後就算不出它拖過哪些天，先記下來，免得日曆上「沒做完」的日子變成做完
-  await recordReviewDays([], overdueDays(q)).catch((err) => console.error("複習日曆沒有記到", err));
+  await recordReviewDays([], { left: overdueDays(q) }).catch((err) => console.error("複習日曆沒有記到", err));
   await redis().pipeline().del(itemKey(q.id)).zrem(INDEX_KEY, q.id).exec();
 }
 
@@ -48,19 +48,51 @@ const REVIEW_DAYS_KEY = "wq:review-days"; // set：有複習的日期（台灣�
 const UNFINISHED_KEY = "wq:review-days:unfinished"; // set：有到期題目沒做完的日期
 const REVIEW_SINCE_KEY = "wq:review-days:since"; // 開始記錄的日期；更早的日子沒紀錄不代表沒複習
 
-export async function getReviewDays(): Promise<{ days: string[]; unfinished: string[]; since: string | null }> {
-  const [days, unfinished, since] = await Promise.all([
+const DONE_KEY = "wq:review-days:done"; // hash：日期 → 當天做完幾題到期的題目
+const LEFT_KEY = "wq:review-days:left"; // hash：日期 → 當天沒做、後來才補做（或刪掉）的題數；現在還沒做的由前端推算
+const COUNTS_SINCE_KEY = "wq:review-days:counts-since"; // 開始記錄題數的日期；更早只知道有沒有做完
+
+/** 第一次使用時，先把今天已經做完的題數算進去。回傳開始記錄題數的日期。 */
+async function ensureCounts(): Promise<string> {
+  const since = await redis().get<string>(COUNTS_SINCE_KEY);
+  if (since) return since;
+  const finished = (await listQuestions()).filter((q) => finishedToday(q)).length;
+  const today = dayKey();
+  const first = await redis().set(COUNTS_SINCE_KEY, today, { nx: true });
+  if (first && finished) await redis().hincrby(DONE_KEY, today, finished);
+  return today;
+}
+
+export interface ReviewDays {
+  days: string[];
+  unfinished: string[];
+  since: string | null;
+  done: Record<string, number>;
+  left: Record<string, number>;
+  countsSince: string;
+}
+
+export async function getReviewDays(): Promise<ReviewDays> {
+  const countsSince = await ensureCounts();
+  const [days, unfinished, since, done, left] = await Promise.all([
     redis().smembers<string[]>(REVIEW_DAYS_KEY),
     redis().smembers<string[]>(UNFINISHED_KEY),
     redis().get<string>(REVIEW_SINCE_KEY),
+    redis().hgetall<Record<string, number>>(DONE_KEY),
+    redis().hgetall<Record<string, number>>(LEFT_KEY),
   ]);
-  return { days: days.sort(), unfinished: unfinished.sort(), since };
+  return { days: days.sort(), unfinished: unfinished.sort(), since, done: done ?? {}, left: left ?? {}, countsSince };
 }
 
-export async function recordReviewDays(days: string[], unfinished: string[] = []): Promise<void> {
+export async function recordReviewDays(
+  days: string[],
+  { left = [], done = false }: { left?: string[]; done?: boolean } = {}, // left：這題拖過的日子；done：今天做完一題到期的題目
+): Promise<void> {
+  if (done || left.length > 0) await ensureCounts();
   const p = redis().pipeline().set(REVIEW_SINCE_KEY, dayKey(), { nx: true });
   for (const d of new Set(days)) p.sadd(REVIEW_DAYS_KEY, d);
-  for (const d of unfinished) p.sadd(UNFINISHED_KEY, d);
+  for (const d of left) p.sadd(UNFINISHED_KEY, d).hincrby(LEFT_KEY, d, 1);
+  if (done) p.hincrby(DONE_KEY, dayKey(), 1);
   await p.exec();
 }
 
