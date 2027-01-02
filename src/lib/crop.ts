@@ -26,7 +26,7 @@ export function cropToCanvas(img: HTMLImageElement, crop: PercentCrop): HTMLCanv
 }
 
 /** 把框選的幾段依順序由上到下接成一張 JPEG。 */
-export function joinToBlob(parts: HTMLCanvasElement[]): Promise<Blob> {
+export async function joinToBlob(parts: HTMLCanvasElement[]): Promise<Blob> {
   if (parts.length === 1) return toJpeg(parts[0]);
   const width = Math.max(...parts.map((p) => p.width));
   const height = parts.reduce((sum, p) => sum + p.height, JOIN_GAP * (parts.length - 1));
@@ -47,7 +47,7 @@ export function joinToBlob(parts: HTMLCanvasElement[]): Promise<Blob> {
   return toJpeg(canvas);
 }
 
-async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
+export function toJpeg(canvas: HTMLCanvasElement): Blob {
   // 不用 toBlob：它會等瀏覽器有空才編碼，有時要等上好幾秒
   const [head, data] = canvas.toDataURL("image/jpeg", 0.9).split(",");
   if (!head.startsWith("data:image/jpeg") || !data) throw new Error("裁切失敗");

@@ -9,6 +9,9 @@ import { OptionFigures, optionText, useSplitFigures } from "@/components/Questio
 import { labeledOption } from "@/lib/options";
 import { Explanation } from "@/components/Explanation";
 import { apiUrl, questionHref } from "@/lib/site";
+import { loadDraft, saveDraft } from "@/lib/draft";
+import type { InkSnapshot } from "@/lib/ink-snapshot";
+import { WorkingReview } from "@/components/WorkingReview";
 
 export function isMulti(q: WrongQuestion) {
   return q.multipleAnswers ?? /多選/.test(q.questionText);
@@ -29,6 +32,8 @@ export function AnswerForm({
   onGraded,
   onAnswered,
   onNext,
+  draftKey,
+  getInk,
 }: {
   q: WrongQuestion;
   /** 改做類似題時，換成一般題目格式的類似題；作答結果仍記在原題 q 上。 */
@@ -37,11 +42,17 @@ export function AnswerForm({
   /** 批改結果出來時呼叫（answer 是學生作答的文字，給成果報告用）。 */
   onAnswered?: (correct: boolean, answer: string) => void;
   onNext: () => void;
+  /** 還沒交出的答案用這個名字暫存。 */
+  draftKey: string;
+  /** 目前的手寫筆跡；沒有寫就是 null。 */
+  getInk: () => Promise<InkSnapshot> | null;
 }) {
   const q = variant ?? original;
   const multi = isMulti(q);
-  const [selected, setSelected] = useState<number[]>([]);
-  const [text, setText] = useState("");
+  const [selected, setSelected] = useState<number[]>(() => loadDraft(draftKey)?.selected ?? []);
+  const [text, setText] = useState(() => loadDraft(draftKey)?.text ?? "");
+  // 提交後請 AI 看手寫的解題過程
+  const [working, setWorking] = useState<{ ink: Promise<InkSnapshot>; answer: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
@@ -51,12 +62,14 @@ export function AnswerForm({
 
   function toggle(i: number) {
     if (result) return;
-    setSelected((s) =>
-      multi ? (s.includes(i) ? s.filter((x) => x !== i) : [...s, i]) : s.includes(i) ? [] : [i],
-    );
+    const rest = selected.filter((x) => x !== i);
+    const next = selected.includes(i) ? rest : multi ? [...rest, i] : [i];
+    setSelected(next);
+    saveDraft(draftKey, { selected: next });
   }
 
   async function submit() {
+    const ink = getInk(); // 顯示結果後版面會變，先把筆跡和題目的位置記下來
     setBusy(true);
     setError("");
 
@@ -95,6 +108,7 @@ export function AnswerForm({
       setResult(data);
       onGraded?.(data.question);
       if (data.correct !== instant) onAnswered?.(data.correct, answer);
+      if (ink) setWorking({ ink, answer });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "批改失敗";
       setError(instant !== null ? `作答紀錄沒有存到（${msg}），請稍後再試一次` : msg);
@@ -202,7 +216,10 @@ export function AnswerForm({
           你的答案
           <textarea
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              saveDraft(draftKey, { text: e.target.value });
+            }}
             disabled={!!result || busy}
             rows={2}
             placeholder="在這裡輸入答案"
@@ -257,6 +274,9 @@ export function AnswerForm({
                 <MathText text={graded.answerText} />
               </p>
             )
+          )}
+          {working && (
+            <WorkingReview id={q.id} ink={working.ink} answer={working.answer} variant={variant ? original.variant?.createdAt : undefined} />
           )}
           {graded?.explanation && (
             <div className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed">
