@@ -11,7 +11,7 @@ import { inProject, pickForReview } from "@/lib/review-logic";
 import { useProjects } from "@/lib/project-cache";
 import { recordSessionAnswer, useTodayEntries } from "@/lib/review-session";
 import { Scratchpad, type ScratchpadHandle } from "@/components/Scratchpad";
-import { clearDraft, draftKey, draftQuestion } from "@/lib/draft";
+import { clearDraft, draftKey, draftQuestion, skipDraft } from "@/lib/draft";
 import { DailyReport } from "@/components/DailyReport";
 import { shouldUseVariant, variantQuestion } from "@/lib/variant";
 import { apiUrl, questionHref } from "@/lib/site";
@@ -227,7 +227,7 @@ function ReviewItem({
   const [report, setReport] = useState<"" | "sending" | "sent" | "failed">("");
 
   function next() {
-    clearDraft(draft); // 做完或跳過，筆跡都不用留
+    skipDraft(draft); // 跳過的題目留著筆跡，回上一題時還在；交出答案時已經清掉了
     onNext();
   }
 
@@ -314,7 +314,7 @@ function ReviewItem({
       >
         跳過這題
       </button>
-      {/* 離開這一題（或類似題換回原題）就清空筆記；key 不能和上面的 AnswerForm 相同，否則作答區會重複出現 */}
+      {/* 離開時拿掉，回來再從暫存放回筆跡（交出答案後就不留）；key 不能和上面的 AnswerForm 相同，否則作答區會重複出現 */}
       {!hidden && <Scratchpad key={variant ? "ink-variant" : "ink-original"} ref={ink} draftKey={answered ? null : draft} />}
     </article>
   );
