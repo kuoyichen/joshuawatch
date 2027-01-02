@@ -10,6 +10,7 @@ import { useQuestions, upsertCachedQuestion } from "@/lib/question-cache";
 import { inProject, pickForReview } from "@/lib/review-logic";
 import { useProjects } from "@/lib/project-cache";
 import { recordSessionAnswer, useTodayEntries } from "@/lib/review-session";
+import { Scratchpad } from "@/components/Scratchpad";
 import { DailyReport } from "@/components/DailyReport";
 import { shouldUseVariant, variantQuestion } from "@/lib/variant";
 import { apiUrl, questionHref } from "@/lib/site";
@@ -115,7 +116,7 @@ function Review() {
       </div>
 
       {steps.length > 1 && (
-        <div className="sticky top-0 z-10 -mx-5 flex justify-between bg-white/90 px-5 backdrop-blur text-sm">
+        <div data-no-ink className="sticky top-0 z-10 -mx-5 flex justify-between bg-white/90 px-5 backdrop-blur text-sm">
           <button
             type="button"
             onClick={() => goTo(pos - 1)}
@@ -231,7 +232,7 @@ function ReviewItem({
   }
 
   return (
-    <article hidden={hidden} className="space-y-5 pt-2">
+    <article hidden={hidden} className="relative space-y-5 pt-2">
       <Tags q={q} />
       {isDue(q) && stageOf(q) < TOTAL_STAGES && (
         <div className="border-l-2 border-slate-900 pl-3 py-0.5 text-sm">
@@ -292,6 +293,8 @@ function ReviewItem({
       >
         跳過這題
       </button>
+      {/* 離開這一題（或類似題換回原題）就清空筆記 */}
+      {!hidden && <Scratchpad key={variant ? "variant" : "original"} />}
     </article>
   );
 }

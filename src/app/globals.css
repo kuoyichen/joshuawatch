@@ -3,3 +3,25 @@
 body {
   font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
+
+/* 複習頁的手寫筆記（Scratchpad） */
+html.ink-on body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.ink-on textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* 停用的按鈕收不到筆的事件，讓它上面也能寫 */
+html.ink-on main :disabled {
+  pointer-events: none;
+}
+/* 筆靠近時（或手指用來寫字時）不讓瀏覽器拿去捲動頁面 */
+html.ink-pen body,
+html.ink-pen body *,
+html.ink-finger main,
+html.ink-finger main * {
+  touch-action: none;
+}
