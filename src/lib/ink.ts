@@ -42,6 +42,8 @@ export interface InkPrefs {
   /** 手指也能寫；null 表示還沒選過：沒用過觸控筆的裝置預設可以（有些筆會被當成手指）。 */
   finger: boolean | null;
   penSeen: boolean;
+  /** 工具列拖到的位置：[往左, 往上] 各佔可移動範圍的比例（0～1，從右下角算起）；null 是預設位置。 */
+  dock: Point | null;
 }
 
 const KEY = "wq:ink";
@@ -54,6 +56,7 @@ const DEFAULTS: InkPrefs = {
   width: INK_WIDTH.initial,
   finger: null,
   penSeen: false,
+  dock: null,
 };
 let prefs: InkPrefs | null = null;
 const listeners = new Set<() => void>();
