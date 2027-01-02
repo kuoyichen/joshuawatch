@@ -293,8 +293,8 @@ function ReviewItem({
       >
         跳過這題
       </button>
-      {/* 離開這一題（或類似題換回原題）就清空筆記 */}
-      {!hidden && <Scratchpad key={variant ? "variant" : "original"} />}
+      {/* 離開這一題（或類似題換回原題）就清空筆記；key 不能和上面的 AnswerForm 相同，否則作答區會重複出現 */}
+      {!hidden && <Scratchpad key={variant ? "ink-variant" : "ink-original"} />}
     </article>
   );
 }

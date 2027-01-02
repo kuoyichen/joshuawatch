@@ -142,6 +142,7 @@ export function Scratchpad() {
     };
 
     const down = (e: PointerEvent) => {
+      swallow = null; // 新的一次按下，不能吃掉它的點擊
       if (e.pointerType === "pen") {
         const p = getInk();
         // 第一次用觸控筆：直接開啟手寫；之後手指改回捲動，手掌碰到也不會畫到
