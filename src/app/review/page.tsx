@@ -10,7 +10,8 @@ import { useQuestions, upsertCachedQuestion } from "@/lib/question-cache";
 import { inProject, pickForReview } from "@/lib/review-logic";
 import { useProjects } from "@/lib/project-cache";
 import { recordSessionAnswer, useTodayEntries } from "@/lib/review-session";
-import { Scratchpad } from "@/components/Scratchpad";
+import { Scratchpad, type ScratchpadHandle } from "@/components/Scratchpad";
+import { clearDraft, draftKey, draftQuestion } from "@/lib/draft";
 import { DailyReport } from "@/components/DailyReport";
 import { shouldUseVariant, variantQuestion } from "@/lib/variant";
 import { apiUrl, questionHref } from "@/lib/site";
@@ -53,13 +54,19 @@ function Review() {
     [subject, project, mode],
   );
 
+  /** 上次做到一半（切到別的畫面或 App）的題目，回來時接著做。 */
+  function resume(list: WrongQuestion[]) {
+    const q = draftQuestion(list);
+    return q && (!subject || q.subject === subject) && inProject(q, project) && (mode === "all" || isDue(q)) ? q : null;
+  }
+
   // 拿到題目清單時挑第一題；之後清單在背景更新不會換題，
   // 只有在原本沒有題目（例如快取是空的）時才補挑
   const [seenAll, setSeenAll] = useState<typeof all | undefined>(undefined);
   if (all !== seenAll) {
     setSeenAll(all);
     const last = steps.at(-1);
-    if (all && !last?.q) setSteps([...steps.slice(0, -1), { key: last?.key ?? 0, q: pick(all) }]);
+    if (all && !last?.q) setSteps([...steps.slice(0, -1), { key: last?.key ?? 0, q: resume(all) ?? pick(all) }]);
     else if (all) {
       // 先用快取出了題，伺服器上已經換成新的類似題：還沒作答就換過去
       const swapped = steps.map((s) => {
@@ -215,7 +222,14 @@ function ReviewItem({
   const [showPhoto, setShowPhoto] = useState(false);
   const [variant, setVariant] = useState(() => (shouldUseVariant(q) ? variantQuestion(q) : null));
   const [answered, setAnswered] = useState(false);
+  const ink = useRef<ScratchpadHandle>(null);
+  const draft = draftKey(q.id, variant ? q.variant?.createdAt : undefined);
   const [report, setReport] = useState<"" | "sending" | "sent" | "failed">("");
+
+  function next() {
+    clearDraft(draft); // 做完或跳過，筆跡都不用留
+    onNext();
+  }
 
   /** 類似題有問題：以後不再出。還沒作答就直接換成原題。 */
   async function reportVariant() {
@@ -225,7 +239,10 @@ function ReviewItem({
       if (!res.ok) throw new Error();
       upsertCachedQuestion((await res.json()).question);
       setReport("sent");
-      if (!answered) setVariant(null);
+      if (!answered) {
+        clearDraft(draft);
+        setVariant(null);
+      }
     } catch {
       setReport("failed");
     }
@@ -244,8 +261,9 @@ function ReviewItem({
         <p className="text-sm text-slate-500">這是 AI 依你的錯題出的類似題，觀念相同、內容不同。</p>
       )}
       <QuestionBody q={variant ?? q} showImage={showPhoto && !variant} showOptions={false} />
-      {!showPhoto && !variant && (
-        <button onClick={() => setShowPhoto(true)} className="text-sm text-slate-900 underline">
+      {/* 看照片後只藏起來、不拿掉，題目區塊的段數才不會變（暫存的筆跡靠它對位置） */}
+      {!variant && (
+        <button hidden={showPhoto} onClick={() => setShowPhoto(true)} className="text-sm text-slate-900 underline">
           查看原始照片
         </button>
       )}
@@ -268,11 +286,14 @@ function ReviewItem({
         q={q}
         variant={variant}
         onGraded={upsertCachedQuestion}
+        draftKey={draft}
+        getInk={() => ink.current?.snapshot() ?? null}
         onAnswered={(correct, answer) => {
           setAnswered(true);
+          clearDraft(draft);
           onAnswered(correct, answer, variant ? q.variant?.createdAt : undefined);
         }}
-        onNext={onNext}
+        onNext={next}
       />
       {variant && (
         <div className="flex justify-center gap-5 text-sm text-slate-500">
@@ -288,13 +309,13 @@ function ReviewItem({
       )}
       {report === "failed" && <p className="text-center text-sm text-rose-600">沒有回報成功，請再按一次</p>}
       <button
-        onClick={onNext}
+        onClick={next}
         className="w-full text-sm text-slate-500"
       >
         跳過這題
       </button>
       {/* 離開這一題（或類似題換回原題）就清空筆記；key 不能和上面的 AnswerForm 相同，否則作答區會重複出現 */}
-      {!hidden && <Scratchpad key={variant ? "ink-variant" : "ink-original"} />}
+      {!hidden && <Scratchpad key={variant ? "ink-variant" : "ink-original"} ref={ink} draftKey={answered ? null : draft} />}
     </article>
   );
 }

@@ -572,6 +572,73 @@ export async function gradeTextAnswer(q: {
   return response.parsed_output;
 }
 
+const WorkingSchema = z.object({
+  verdict: z
+    .enum(["ok", "problem", "skip"])
+    .describe("ok：過程看得懂而且沒有問題；problem：過程看得懂、有確定的錯誤或漏掉關鍵步驟；skip：沒有寫解題過程，或看不懂"),
+  feedback: z
+    .string()
+    .describe("給學生的講解，繁體中文。ok 寫 1～2 句；problem 寫 3～8 句；skip 為空字串"),
+});
+export type WorkingReview = z.infer<typeof WorkingSchema>;
+
+/** 看學生手寫的解題過程，有問題就順著他寫的內容教。沒寫過程或看不懂時 verdict 為 skip。 */
+export async function reviewWorking(
+  q: WrongQuestion,
+  working: { base64: string; mediaType: ImageMediaType },
+  studentAnswer: string,
+  photo?: { base64: string; mediaType: ImageMediaType },
+): Promise<WorkingReview> {
+  const answer = q.options.length
+    ? (q.correctOptions ?? []).map((i) => labeledOption(q.options[i], i)).join("\n")
+    : (q.answerText ?? "");
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [
+    { type: "text", text: "學生的作答畫面：" },
+    { type: "image", source: { type: "base64", media_type: working.mediaType, data: working.base64 } },
+  ];
+  if (photo) {
+    content.push(
+      { type: "text", text: "原題照片（只用來看題目的圖；照片上的手寫是以前的作答，不要拿來講評）：" },
+      { type: "image", source: { type: "base64", media_type: photo.mediaType, data: photo.base64 } },
+    );
+  }
+  content.push({
+    type: "text",
+    text: [
+      `題目：${q.questionText}`,
+      q.options.length ? `選項：\n${q.options.map(labeledOption).join("\n")}` : "（非選擇題）",
+      `正確答案：\n${answer}`,
+      `學生交出的答案：${studentAnswer || "（沒有）"}`,
+      // 改過答案後還沒重寫的詳解，講的是舊答案，不能拿來參考
+      q.explanation && !q.explanationStale ? `參考詳解：${q.explanation}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
+
+  const response = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: `你是一對一教學生的老師。學生在平板的題目頁面上用觸控筆寫了計算過程和記號，你要看他的解題過程有沒有問題。
+作答畫面裡，淺灰色的印刷字是題目和選項，印刷的圖是題目附圖；其他用筆寫的、畫的才是學生的筆跡。
+- 先自己解過一遍，再逐步對照學生寫的內容。附的正確答案是學生對照過解答的，以它為準；如果你推導的結果和它不同，沒有把握教對，verdict 填 skip。
+- 學生只圈選項、畫底線、打勾、塗鴉，沒有寫出想法或計算時，verdict 填 skip。
+- 字跡太潦草、看不出在算什麼，或沒有把握讀對時，也填 skip。不要猜，也不要把自己看錯的字當成學生的錯。
+- 解法和參考詳解不同但正確，就算沒有問題。學生省略簡單的步驟也不算問題。
+- 沒有問題時填 ok，簡短說出他哪一步做得好；如果過程對、交出的答案卻不對，填 problem，指出是在哪裡填錯或漏掉。
+- 有問題時填 problem：先引用他寫的那一步，說明錯在哪裡、可能是怎麼想的，再從那一步接著帶他算到正確答案。不要丟開他的過程、從頭重寫一份詳解。
+- 答案對但過程有錯，也要填 problem 提醒他。
+- 直接對學生說「你」，語氣平實親切。用繁體中文（台灣用語），數學式一律寫成以 $ 包起來的 LaTeX。提到選項時用題目給的原本代號。`,
+    output_config: { effort: "medium", format: zodOutputFormat(WorkingSchema) },
+    messages: [{ role: "user", content }],
+  });
+  if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error("無法看這題的解題過程");
+  const { verdict, feedback } = response.parsed_output;
+  return verdict === "skip" || !feedback.trim() ? { verdict: "skip", feedback: "" } : { verdict, feedback: feedback.trim() };
+}
+
 const ReportSchema = z.object({
   overview: z.string().describe("今天複習的整體總結，2～3 句，語氣溫暖具體，點出最需要注意的地方"),
   toFix: z

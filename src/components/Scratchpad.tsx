@@ -1,6 +1,16 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   ERASER_SIZE,
@@ -16,6 +26,8 @@ import {
   useInk,
   type Point,
 } from "@/lib/ink";
+import { loadDraft, saveDraft, type SavedStroke } from "@/lib/draft";
+import { snapshotInk, type InkSnapshot } from "@/lib/ink-snapshot";
 
 interface Stroke {
   id: number;
@@ -67,11 +79,40 @@ const isGone = (s: Stroke) =>
     return isCut(s, p, s.width / 2) && isCut(s, [(x + p[0]) / 2, (y + p[1]) / 2], s.width / 2);
   });
 
+/** 題目區塊裡的每一段（不含畫筆跡的 svg）。 */
+const blocksOf = (host: HTMLElement) => [...host.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
+
+function toSaved(strokes: Stroke[], host: HTMLElement): SavedStroke[] {
+  const blocks = blocksOf(host);
+  const round = (pts: readonly Point[]) => pts.map(([x, y]): Point => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  return strokes.map((s) => ({
+    color: s.color,
+    width: s.width,
+    pts: round(s.pts),
+    cuts: s.cuts.map((c) => ({ ...c, pts: round(c.pts) })),
+    block: blocks.indexOf(s.anchor),
+    blockTop: s.anchorTop,
+  }));
+}
+
+const fromSaved = (saved: SavedStroke[], host: HTMLElement): Stroke[] => {
+  const blocks = blocksOf(host);
+  return saved.map(({ block, blockTop, pts, ...s }, i) =>
+    place({ ...s, id: i + 1, pts: [...pts], anchor: blocks[block] ?? host, anchorTop: blocks[block] ? blockTop : 0, shift: 0 }),
+  );
+};
+
+export interface ScratchpadHandle {
+  /** 把目前的筆跡連同題目畫成圖；什麼都沒寫就是 null。 */
+  snapshot: () => Promise<InkSnapshot> | null;
+}
+
 /**
  * 整頁手寫筆記：放在題目區塊（position: relative）裡的最後面。
- * 觸控筆拖曳是寫字、輕點是按按鈕；手指照常捲動和點選。筆跡只留在畫面上，換題（元件卸載）就清空。
+ * 觸控筆拖曳是寫字、輕點是按按鈕；手指照常捲動和點選。
+ * 換題（元件卸載）就清空；有 draftKey 時筆跡會暫存，同一題沒做完切走再回來時還在。
  */
-export function Scratchpad() {
+export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: Ref<ScratchpadHandle> }) {
   const ink = useInk();
   const on = ink.on === true;
   const finger = on && fingerDraws(ink);
@@ -82,13 +123,28 @@ export function Scratchpad() {
   const liveRef = useRef<SVGPathElement>(null);
   const eraserRef = useRef<SVGCircleElement>(null);
   const strokesRef = useRef(strokes);
+  const draftRef = useRef(draftKey);
+  useEffect(() => {
+    draftRef.current = draftKey;
+  }, [draftKey]);
 
-  function commit(next: Stroke[]) {
+  useImperativeHandle(ref, () => ({
+    snapshot: () => (strokesRef.current.length ? snapshotInk(svgRef.current!.parentElement!, strokesRef.current) : null),
+  }));
+
+  /** 每寫完或擦完一筆就暫存。 */
+  const keep = useCallback(() => {
+    const host = svgRef.current?.parentElement;
+    if (host && draftRef.current) saveDraft(draftRef.current, { strokes: toSaved(strokesRef.current, host) });
+  }, []);
+
+  const commit = useCallback((next: Stroke[]) => {
     const before = strokesRef.current;
     strokesRef.current = next;
     setStrokes(next);
     setPast((p) => [...p, before].slice(-MAX_UNDO));
-  }
+    keep();
+  }, [keep]);
 
   function undo() {
     const prev = past.at(-1);
@@ -96,6 +152,7 @@ export function Scratchpad() {
     strokesRef.current = prev.map(place);
     setStrokes(strokesRef.current);
     setPast(past.slice(0, -1));
+    keep();
   }
 
   /** 選工具；有細項的工具（橡皮擦、調色盤）順便打開面板，再按一次收起來。 */
@@ -107,7 +164,13 @@ export function Scratchpad() {
   // 內容高度改變（展開照片、出現詳解、圖片載入）時，重新對齊筆跡
   useEffect(() => {
     const host = svgRef.current!.parentElement!;
+    let restored = false;
     const ro = new ResizeObserver(() => {
+      if (!restored) {
+        // 第一次排好版面時，把上次沒做完的筆跡放回來
+        restored = true;
+        if (!strokesRef.current.length) strokesRef.current = fromSaved(loadDraft(draftRef.current)?.strokes ?? [], host);
+      }
       if (!strokesRef.current.length) return;
       strokesRef.current = strokesRef.current.map(place);
       setStrokes(strokesRef.current);
@@ -157,7 +220,7 @@ export function Scratchpad() {
 
     /** 下筆處所在的那一段內容（題目、選項、空白處…）。 */
     const anchorAt = (y: number) => {
-      const blocks = [...host.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c.offsetHeight > 0);
+      const blocks = blocksOf(host).filter((b) => b.offsetHeight > 0);
       return blocks.findLast((b) => b.offsetTop <= y) ?? host;
     };
 
@@ -204,11 +267,13 @@ export function Scratchpad() {
 
     /** 擦完後，丟掉已經完全看不到的筆畫。 */
     const sweep = (a: Active) => {
-      if (!a.cutting.size) return;
+      if (!a.erased) return;
       const left = strokesRef.current.filter((s) => !a.cutting.has(s.id) || !isGone(s));
-      if (left.length === strokesRef.current.length) return;
-      strokesRef.current = left;
-      setStrokes(left);
+      if (left.length !== strokesRef.current.length) {
+        strokesRef.current = left;
+        setStrokes(left);
+      }
+      keep();
     };
 
     /** 擦的時候顯示橡皮擦的範圍。 */
@@ -384,7 +449,7 @@ export function Scratchpad() {
       ac.abort();
       clearTimeout(penTimer);
     };
-  }, []);
+  }, [commit, keep]);
 
   return (
     <>
