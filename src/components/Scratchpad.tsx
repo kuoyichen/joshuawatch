@@ -5,8 +5,10 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
@@ -119,6 +121,7 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [past, setPast] = useState<Stroke[][]>([]);
   const [panel, setPanel] = useState<"" | "width" | "eraser" | "color">("");
+  const dock = useDock(ink.dock, () => setPanel(""));
   const svgRef = useRef<SVGSVGElement>(null);
   const liveRef = useRef<SVGPathElement>(null);
   const eraserRef = useRef<SVGCircleElement>(null);
@@ -472,11 +475,17 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
       {createPortal(
         <div
           data-no-ink
-          // 平板右邊有空白：直排放在旁邊，不擋到選項；手機橫排在選單上面
-          className="md:flex-col fixed right-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 flex items-center rounded-full border border-slate-200 bg-white/95 p-1 shadow-sm select-none"
+          {...dock}
+          // 平板右邊有空白：直排放在旁邊，不擋到選項；手機橫排在選單上面。拖過以後改用 useDock 算的位置
+          className={`group/bar w-max md:flex-col fixed right-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 flex items-center border border-slate-200 bg-white/95 p-1 shadow-sm select-none touch-none ${on ? "rounded-3xl pt-4" : "rounded-full"}`}
         >
+          {on && <span className="absolute left-1/2 top-1.5 h-1 w-6 -translate-x-1/2 rounded-full bg-slate-300" aria-hidden />}
           {on && panel && (
-            <div className="absolute right-0 bottom-full mb-2 md:right-full md:bottom-0 md:mr-2 md:mb-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div
+              data-panel
+              // 工具列在左邊時面板開在右邊，在最上面時開在下面
+              className="absolute right-0 bottom-full mb-2 max-md:group-data-[top]/bar:bottom-auto max-md:group-data-[top]/bar:top-full max-md:group-data-[top]/bar:mt-2 md:right-full md:bottom-0 md:mr-2 md:mb-0 md:group-data-[left]/bar:right-auto md:group-data-[left]/bar:left-full md:group-data-[left]/bar:ml-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+            >
               {panel === "width" && (
                 <div className="flex items-center gap-3">
                   <Slider label="筆畫粗細" range={INK_WIDTH} value={ink.width} onChange={(width) => setInk({ width })} />
@@ -567,6 +576,99 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
       )}
     </>
   );
+}
+
+const DOCK_MARGIN = 8;
+const DOCK_SLOP = 8;
+
+/** 工具列可以拖到喜歡的位置。位置以最後那顆開關鈕為準，收起或展開時開關鈕不會跑掉。 */
+function useDock(pos: Point | null, onDrag: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; right: number; bottom: number; moved: boolean; pos: Point | null } | null>(null);
+  const dragged = useRef(false);
+
+  /** 開關鈕離右邊、下面最少多遠，以及還能往左、往上移多少。 */
+  const range = (bar: HTMLElement) => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    const toggle = bar.lastElementChild as HTMLElement;
+    const bottom = (document.querySelector("nav")?.offsetHeight ?? 0) + DOCK_MARGIN; // 不蓋住下面的選單
+    return {
+      bottom,
+      dx: Math.max(1, clientWidth - toggle.offsetWidth - 10 - 2 * DOCK_MARGIN),
+      dy: Math.max(1, clientHeight - toggle.offsetHeight - 10 - bottom - DOCK_MARGIN),
+    };
+  };
+
+  const place = useCallback((p: Point | null) => {
+    const bar = ref.current;
+    if (!bar) return;
+    const { clientWidth, clientHeight } = document.documentElement;
+    if (p) {
+      const { bottom, dx, dy } = range(bar);
+      // 整條都要留在畫面裡
+      const fit = (want: number, min: number, max: number) => `${Math.max(min, Math.min(want, max))}px`;
+      bar.style.right = fit(DOCK_MARGIN + p[0] * dx, DOCK_MARGIN, clientWidth - bar.offsetWidth - DOCK_MARGIN);
+      bar.style.bottom = fit(bottom + p[1] * dy, bottom, clientHeight - bar.offsetHeight - DOCK_MARGIN);
+    }
+    const r = bar.getBoundingClientRect();
+    bar.toggleAttribute("data-left", r.left + r.width / 2 < clientWidth / 2);
+    bar.toggleAttribute("data-top", r.top + r.height / 2 < clientHeight / 2);
+  }, []);
+
+  // 展開、收起時大小會變，每次畫完都重新擺好
+  useLayoutEffect(() => {
+    if (!drag.current?.moved) place(pos);
+  });
+  useEffect(() => {
+    const resize = () => place(getInk().dock);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [place]);
+
+  const end = (e: ReactPointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (d?.id !== e.pointerId) return;
+    drag.current = null;
+    if (d.moved && d.pos) setInk({ dock: d.pos });
+  };
+
+  return {
+    ref,
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (drag.current && drag.current.id !== e.pointerId && e.pointerType === "touch") return; // 第二根手指
+      dragged.current = false;
+      drag.current = null;
+      if ((e.target as Element).closest("[data-panel]") || (e.pointerType === "mouse" && e.button !== 0)) return;
+      (e.target as Element).setPointerCapture(e.pointerId); // 動得快、離開工具列也跟得上
+      const r = e.currentTarget.getBoundingClientRect();
+      const { clientWidth, clientHeight } = document.documentElement;
+      drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, right: clientWidth - r.right, bottom: clientHeight - r.bottom, moved: false, pos: null };
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      const d = drag.current;
+      if (d?.id !== e.pointerId) return;
+      const x = e.clientX - d.x;
+      const y = e.clientY - d.y;
+      if (!d.moved) {
+        if (Math.hypot(x, y) <= DOCK_SLOP) return;
+        d.moved = dragged.current = true;
+        onDrag();
+      }
+      const { bottom, dx, dy } = range(e.currentTarget);
+      const part = (n: number) => Math.max(0, Math.min(1, n));
+      d.pos = [part((d.right - x - DOCK_MARGIN) / dx), part((d.bottom - y - bottom) / dy)];
+      place(d.pos);
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+    // 從按鈕上開始拖時，放開不算按下那顆按鈕（鍵盤按的 detail 是 0）
+    onClickCapture: (e: ReactMouseEvent) => {
+      if (!dragged.current || !e.detail) return;
+      dragged.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  };
 }
 
 const StrokeShape = memo(function StrokeShape({ s }: { s: Stroke }) {
