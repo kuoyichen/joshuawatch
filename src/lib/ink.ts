@@ -9,11 +9,35 @@ export const INK_COLORS = [
 /** 筆畫粗細（像素）。 */
 export const INK_WIDTH = { min: 1, max: 10, step: 0.5, initial: 2.5 };
 
+/** 局部橡皮擦的直徑（像素）。 */
+export const ERASER_SIZE = { min: 4, max: 40, step: 2, initial: 12 };
+
+/** 調色盤的顏色：色相 0～360，飽和度、明度 0～1。 */
+export interface Hsv {
+  h: number;
+  s: number;
+  v: number;
+}
+
+export function hsvToHex({ h, s, v }: Hsv): string {
+  const f = (n: number) => {
+    const k = (n + h / 60) % 6;
+    const c = v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+    return Math.round(c * 255).toString(16).padStart(2, "0");
+  };
+  return `#${f(5)}${f(3)}${f(1)}`;
+}
+
 /** 手寫筆記的設定（筆跡本身不保存）。 */
 export interface InkPrefs {
   /** 是否開啟手寫；null 表示還沒選過，觸控筆一碰到畫面就自動開啟。 */
   on: boolean | null;
-  tool: (typeof INK_COLORS)[number]["id"] | "eraser";
+  tool: (typeof INK_COLORS)[number]["id"] | "custom" | "eraser";
+  /** 調色盤選的顏色。 */
+  custom: Hsv;
+  /** part：只擦掉碰到的地方；stroke：碰到就擦掉整筆。 */
+  eraserMode: "part" | "stroke";
+  eraserSize: number;
   width: number;
   /** 手指也能寫；null 表示還沒選過：沒用過觸控筆的裝置預設可以（有些筆會被當成手指）。 */
   finger: boolean | null;
@@ -21,7 +45,16 @@ export interface InkPrefs {
 }
 
 const KEY = "wq:ink";
-const DEFAULTS: InkPrefs = { on: null, tool: "black", width: INK_WIDTH.initial, finger: null, penSeen: false };
+const DEFAULTS: InkPrefs = {
+  on: null,
+  tool: "black",
+  custom: { h: 150, s: 0.85, v: 0.6 },
+  eraserMode: "part",
+  eraserSize: ERASER_SIZE.initial,
+  width: INK_WIDTH.initial,
+  finger: null,
+  penSeen: false,
+};
 let prefs: InkPrefs | null = null;
 const listeners = new Set<() => void>();
 
@@ -45,6 +78,10 @@ export function setInk(patch: Partial<InkPrefs>) {
   }
   for (const l of listeners) l();
 }
+
+/** 目前筆的顏色（選橡皮擦時沿用黑色）。 */
+export const penColor = (p: InkPrefs) =>
+  p.tool === "custom" ? hsvToHex(p.custom) : (INK_COLORS.find((c) => c.id === p.tool)?.hex ?? INK_COLORS[0].hex);
 
 export const fingerDraws = (p: InkPrefs) => p.finger ?? !p.penSeen;
 

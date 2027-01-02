@@ -1,8 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { INK_COLORS, INK_WIDTH, fingerDraws, getInk, hitsStroke, setInk, strokePath, useInk, type Point } from "@/lib/ink";
+import {
+  ERASER_SIZE,
+  INK_COLORS,
+  INK_WIDTH,
+  fingerDraws,
+  getInk,
+  hitsStroke,
+  hsvToHex,
+  penColor,
+  setInk,
+  strokePath,
+  useInk,
+  type Point,
+} from "@/lib/ink";
 
 interface Stroke {
   id: number;
@@ -13,6 +26,13 @@ interface Stroke {
   anchor: HTMLElement;
   anchorTop: number;
   shift: number;
+  /** 局部橡皮擦擦過的路線，和 pts 同一個座標；顯示時用遮罩挖掉。 */
+  cuts: readonly Cut[];
+}
+
+interface Cut {
+  pts: readonly Point[];
+  size: number;
 }
 
 interface Active {
@@ -24,16 +44,28 @@ interface Active {
   start: Point;
   moved: boolean;
   erased: boolean;
+  /** 這一次局部擦除已經碰到的筆畫。 */
+  cutting: Set<number>;
 }
 
 const TAP_SLOP = 7;
-const ERASER_RADIUS = 12;
+const STROKE_ERASER_RADIUS = 10;
 const CONTROLS = "a,button,summary,textarea,input,select,label";
 const NO_INK = "nav,[data-no-ink]";
 const MAX_UNDO = 100;
 
 const place = (s: Stroke): Stroke =>
   s.anchor.isConnected ? { ...s, shift: s.anchor.offsetTop - s.anchorTop } : s;
+
+/** p 這一點是不是已經被局部橡皮擦擦掉了（margin：要完全擦乾淨才算）。 */
+const isCut = (s: Stroke, p: Point, margin = 0) => s.cuts.some((c) => hitsStroke(c.pts, p, c.size / 2 - margin));
+
+/** 整筆都已經被擦乾淨。 */
+const isGone = (s: Stroke) =>
+  s.pts.every((p, i) => {
+    const [x, y] = s.pts[i - 1] ?? p;
+    return isCut(s, p, s.width / 2) && isCut(s, [(x + p[0]) / 2, (y + p[1]) / 2], s.width / 2);
+  });
 
 /**
  * 整頁手寫筆記：放在題目區塊（position: relative）裡的最後面。
@@ -42,13 +74,13 @@ const place = (s: Stroke): Stroke =>
 export function Scratchpad() {
   const ink = useInk();
   const on = ink.on === true;
-  const penColor = INK_COLORS.find((c) => c.id === ink.tool)?.hex ?? INK_COLORS[0].hex;
   const finger = on && fingerDraws(ink);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [past, setPast] = useState<Stroke[][]>([]);
-  const [sizing, setSizing] = useState(false);
+  const [panel, setPanel] = useState<"" | "width" | "eraser" | "color">("");
   const svgRef = useRef<SVGSVGElement>(null);
   const liveRef = useRef<SVGPathElement>(null);
+  const eraserRef = useRef<SVGCircleElement>(null);
   const strokesRef = useRef(strokes);
 
   function commit(next: Stroke[]) {
@@ -64,6 +96,12 @@ export function Scratchpad() {
     strokesRef.current = prev.map(place);
     setStrokes(strokesRef.current);
     setPast(past.slice(0, -1));
+  }
+
+  /** 選工具；有細項的工具（橡皮擦、調色盤）順便打開面板，再按一次收起來。 */
+  function pickTool(tool: typeof ink.tool, next: "" | "eraser" | "color") {
+    setInk({ tool });
+    setPanel(panel === next ? "" : next);
   }
 
   // 內容高度改變（展開照片、出現詳解、圖片載入）時，重新對齊筆跡
@@ -125,20 +163,70 @@ export function Scratchpad() {
 
     const drawLive = () => liveRef.current?.setAttribute("d", active && !active.erase ? strokePath(active.stroke.pts) : "");
 
-    const eraseAt = (a: Active, p: Point) => {
-      const left = strokesRef.current.filter((s) => !hitsStroke(s.pts, [p[0], p[1] - s.shift], ERASER_RADIUS + s.width / 2));
-      if (left.length === strokesRef.current.length) return;
+    /** 橡皮擦從 from 移到 to，把經過的地方擦掉。 */
+    const erase = (a: Active, from: Point, to: Point) => {
+      const { eraserMode, eraserSize } = getInk();
+      const part = eraserMode === "part";
+      const radius = part ? eraserSize / 2 : STROKE_ERASER_RADIUS;
+      // 擦得快時取樣點很疏，中間也要補上
+      const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (radius / 2)));
+      const path = Array.from({ length: steps + 1 }, (_, i): Point => [
+        from[0] + ((to[0] - from[0]) * i) / steps,
+        from[1] + ((to[1] - from[1]) * i) / steps,
+      ]);
+      const local = (s: Stroke, [x, y]: Point): Point => [x, y - s.shift];
+      let changed = false;
+      const next = strokesRef.current.flatMap((s) => {
+        if (part && a.cutting.has(s.id)) {
+          changed = true;
+          const last = s.cuts[s.cuts.length - 1];
+          return [{ ...s, cuts: [...s.cuts.slice(0, -1), { ...last, pts: [...last.pts, local(s, to)] }] }];
+        }
+        const hit = path.some((p) => {
+          const q = local(s, p);
+          // 整筆模式：已經局部擦掉、看不到的地方不算碰到
+          return hitsStroke(s.pts, q, radius + s.width / 2) && (part || !isCut(s, q));
+        });
+        if (!hit) return [s];
+        changed = true;
+        if (!part) return [];
+        a.cutting.add(s.id);
+        return [{ ...s, cuts: [...s.cuts, { pts: [local(s, from), local(s, to)], size: eraserSize }] }];
+      });
+      if (!changed) return;
       if (a.erased) {
         // 同一次擦掉的算一步，復原時一起回來
-        strokesRef.current = left;
-        setStrokes(left);
-      } else commit(left);
+        strokesRef.current = next;
+        setStrokes(next);
+      } else commit(next);
       a.erased = true;
+    };
+
+    /** 擦完後，丟掉已經完全看不到的筆畫。 */
+    const sweep = (a: Active) => {
+      if (!a.cutting.size) return;
+      const left = strokesRef.current.filter((s) => !a.cutting.has(s.id) || !isGone(s));
+      if (left.length === strokesRef.current.length) return;
+      strokesRef.current = left;
+      setStrokes(left);
+    };
+
+    /** 擦的時候顯示橡皮擦的範圍。 */
+    const showEraser = (p: Point | null) => {
+      const c = eraserRef.current;
+      if (!c) return;
+      const { eraserMode, eraserSize } = getInk();
+      c.setAttribute("r", String(p ? (eraserMode === "part" ? eraserSize / 2 : STROKE_ERASER_RADIUS) : 0));
+      if (p) {
+        c.setAttribute("cx", String(p[0]));
+        c.setAttribute("cy", String(p[1]));
+      }
     };
 
     const cancel = () => {
       active = null;
       drawLive();
+      showEraser(null);
     };
 
     const down = (e: PointerEvent) => {
@@ -154,7 +242,7 @@ export function Scratchpad() {
       const p = getInk();
       if (!p.on) return;
       if (active?.id === e.pointerId) cancel(); // 上一筆沒收到結束事件
-      setSizing(false); // 開始寫就收起粗細調整
+      setPanel(""); // 開始寫就收起小面板
 
       if (e.pointerType === "touch") {
         if (!fingerDraws(p)) return;
@@ -170,7 +258,7 @@ export function Scratchpad() {
 
       const at = toLocal(e);
       const anchor = anchorAt(at[1]);
-      const color = INK_COLORS.find((c) => c.id === p.tool)?.hex ?? INK_COLORS[0].hex;
+      const color = penColor(p);
       active = {
         id: e.pointerId,
         // 有些筆的尾端或側鍵就是橡皮擦
@@ -183,11 +271,13 @@ export function Scratchpad() {
           anchor,
           anchorTop: anchor === host ? 0 : anchor.offsetTop,
           shift: 0,
+          cuts: [],
         },
         control: target.closest<HTMLElement>(CONTROLS),
         start: [e.clientX, e.clientY],
         moved: false,
         erased: false,
+        cutting: new Set(),
       };
       liveRef.current?.setAttribute("stroke", color);
       liveRef.current?.setAttribute("stroke-width", String(p.width));
@@ -209,9 +299,8 @@ export function Scratchpad() {
         const [lx, ly] = a.stroke.pts[a.stroke.pts.length - 1];
         if (Math.hypot(pt[0] - lx, pt[1] - ly) >= 0.8) a.stroke.pts.push(pt);
         if (a.erase) {
-          // 擦得快時取樣點很疏，中間也要補上
-          const steps = Math.ceil(Math.hypot(pt[0] - lx, pt[1] - ly) / (ERASER_RADIUS / 2));
-          for (let i = 1; i <= steps; i++) eraseAt(a, [lx + ((pt[0] - lx) * i) / steps, ly + ((pt[1] - ly) * i) / steps]);
+          erase(a, [lx, ly], pt);
+          showEraser(pt);
         }
       }
       // 在按鈕上還看不出是要按還是要寫，先不畫
@@ -223,13 +312,13 @@ export function Scratchpad() {
       if (!fingers.size) scrolling = false;
       if (active?.id !== e.pointerId) return;
       const a = active;
-      active = null;
-      drawLive();
+      cancel();
       // 下面會自己決定要不要按下去，瀏覽器接著送來的點擊就不用了
       swallow = { id: e.pointerId, until: performance.now() + 400 };
 
       if (a.erase) {
-        if (!a.moved) eraseAt(a, a.stroke.pts[0]);
+        if (!a.moved) erase(a, a.stroke.pts[0], a.stroke.pts[0]);
+        sweep(a);
         if (a.erased || a.moved) return;
       }
       // 剛寫完字、緊接著在旁邊點一下，是小數點或「i」的點，不是要按按鈕
@@ -252,6 +341,7 @@ export function Scratchpad() {
       if (active?.id !== e.pointerId) return;
       const a = active;
       cancel();
+      sweep(a);
       // 被系統打斷時，已經寫出來的部分留著
       if (!a.erase && a.moved) commit([...strokesRef.current, place(a.stroke)]);
     };
@@ -307,49 +397,82 @@ export function Scratchpad() {
         aria-hidden
       >
         {strokes.map((s) => (
-          <path key={s.id} d={strokePath(s.pts)} stroke={s.color} strokeWidth={s.width} transform={s.shift ? `translate(0 ${s.shift})` : undefined} />
+          <StrokeShape key={s.id} s={s} />
         ))}
         <path ref={liveRef} />
+        <circle ref={eraserRef} r="0" fill="#ffffff" fillOpacity="0.5" stroke="#64748b" strokeWidth="1" />
       </svg>
       {/* 題目下面多留一塊空白，當作計算紙 */}
       {on && <div className="h-[45vh]" />}
       {createPortal(
         <div
           data-no-ink
-          className="fixed right-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 flex items-center rounded-full border border-slate-200 bg-white/95 p-1 shadow-sm select-none"
+          // 平板右邊有空白：直排放在旁邊，不擋到選項；手機橫排在選單上面
+          className="md:flex-col fixed right-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 flex items-center rounded-full border border-slate-200 bg-white/95 p-1 shadow-sm select-none"
         >
-          {on && sizing && (
-            <div className="absolute right-0 bottom-full mb-2 flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              <input
-                type="range"
-                aria-label="筆畫粗細"
-                min={INK_WIDTH.min}
-                max={INK_WIDTH.max}
-                step={INK_WIDTH.step}
-                value={ink.width}
-                onChange={(e) => setInk({ width: Number(e.target.value) })}
-                className="h-8 w-44 accent-slate-900"
-              />
-              <svg viewBox="0 0 48 24" className="h-6 w-12" fill="none" stroke={penColor} strokeWidth={ink.width} strokeLinecap="round" aria-hidden>
-                <path d="M8 15C15 3 23 21 40 9" />
-              </svg>
+          {on && panel && (
+            <div className="absolute right-0 bottom-full mb-2 md:right-full md:bottom-0 md:mr-2 md:mb-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              {panel === "width" && (
+                <div className="flex items-center gap-3">
+                  <Slider label="筆畫粗細" range={INK_WIDTH} value={ink.width} onChange={(width) => setInk({ width })} />
+                  <svg viewBox="0 0 48 24" className="h-6 w-12" fill="none" stroke={penColor(ink)} strokeWidth={ink.width} strokeLinecap="round" aria-hidden>
+                    <path d="M8 15C15 3 23 21 40 9" />
+                  </svg>
+                </div>
+              )}
+              {panel === "eraser" && (
+                <div className="w-64 space-y-3">
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm">
+                    {(["part", "stroke"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={ink.eraserMode === m}
+                        onClick={() => setInk({ eraserMode: m })}
+                        className={`rounded-lg py-2 ${ink.eraserMode === m ? "bg-white shadow-sm" : "text-slate-500"}`}
+                      >
+                        {m === "part" ? "局部擦除" : "整筆擦除"}
+                      </button>
+                    ))}
+                  </div>
+                  {ink.eraserMode === "part" ? (
+                    <div className="flex items-center gap-3">
+                      <Slider label="橡皮擦大小" range={ERASER_SIZE} value={ink.eraserSize} onChange={(eraserSize) => setInk({ eraserSize })} />
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+                        <span className="rounded-full border border-slate-500" style={{ width: ink.eraserSize, height: ink.eraserSize }} />
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">碰到哪一筆，就擦掉那一整筆</p>
+                  )}
+                </div>
+              )}
+              {panel === "color" && <Palette />}
             </div>
           )}
           {on && (
             <>
               {INK_COLORS.map((c) => (
-                <ToolButton key={c.id} label={c.label} active={ink.tool === c.id} onClick={() => setInk({ tool: c.id })}>
+                <ToolButton key={c.id} label={c.label} active={ink.tool === c.id} onClick={() => pickTool(c.id, "")}>
                   <span className="block h-5 w-5 rounded-full" style={{ background: c.hex }} />
                 </ToolButton>
               ))}
-              <ToolButton label="筆畫粗細" active={sizing} onClick={() => setSizing(!sizing)}>
+              <ToolButton label="調色盤" active={ink.tool === "custom"} onClick={() => pickTool("custom", "color")}>
+                <span
+                  className="flex h-6 w-6 items-center justify-center rounded-full"
+                  style={{ background: "conic-gradient(#ef4444,#eab308,#22c55e,#06b6d4,#3b82f6,#d946ef,#ef4444)" }}
+                >
+                  <span className="block h-4 w-4 rounded-full border-2 border-white" style={{ background: hsvToHex(ink.custom) }} />
+                </span>
+              </ToolButton>
+              <ToolButton label="筆畫粗細" active={panel === "width"} onClick={() => setPanel(panel === "width" ? "" : "width")}>
                 <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden>
                   <path d="M4 6h16" strokeWidth="1.2" />
                   <path d="M4 11.5h16" strokeWidth="2.6" />
                   <path d="M4 18h16" strokeWidth="4.5" />
                 </svg>
               </ToolButton>
-              <ToolButton label="橡皮擦" active={ink.tool === "eraser"} onClick={() => setInk({ tool: "eraser" })}>
+              <ToolButton label="橡皮擦" active={ink.tool === "eraser"} onClick={() => pickTool("eraser", "eraser")}>
                 <Icon d="m8 20-4.5-4.5a1.5 1.5 0 0 1 0-2L13 4a1.5 1.5 0 0 1 2 0l5 5a1.5 1.5 0 0 1 0 2l-9 9zM8 20h12M8.5 8.5l7 7" />
               </ToolButton>
               <ToolButton label="復原" disabled={!past.length} onClick={undo}>
@@ -362,14 +485,14 @@ export function Scratchpad() {
                 type="button"
                 aria-pressed={finger}
                 onClick={() => setInk({ finger: !finger })}
-                className={`h-10 rounded-full px-1.5 sm:px-2.5 text-xs whitespace-nowrap ${finger ? "bg-slate-100 text-slate-900" : "text-slate-400"}`}
+                className={`h-10 rounded-full px-1.5 sm:px-2.5 text-xs whitespace-nowrap md:w-10 md:px-0 md:text-[11px] md:leading-tight md:whitespace-normal ${finger ? "bg-slate-100 text-slate-900" : "text-slate-400"}`}
               >
-                手指寫
+                手指<wbr />寫
               </button>
             </>
           )}
           <ToolButton label={on ? "收起筆記" : "手寫筆記"} onClick={() => {
-              setSizing(false);
+              setPanel("");
               setInk({ on: !on });
             }}>
             <Icon d={on ? "M6 6l12 12M18 6 6 18" : "M4 20l1-4.5L16.5 4a1.5 1.5 0 0 1 2 0L20 5.5a1.5 1.5 0 0 1 0 2L8.5 19zM14.5 6l3.5 3.5"} />
@@ -378,6 +501,141 @@ export function Scratchpad() {
         document.body,
       )}
     </>
+  );
+}
+
+const StrokeShape = memo(function StrokeShape({ s }: { s: Stroke }) {
+  const path = (
+    <path
+      d={strokePath(s.pts)}
+      stroke={s.color}
+      strokeWidth={s.width}
+      mask={s.cuts.length ? `url(#ink-cut-${s.id})` : undefined}
+    />
+  );
+  if (!s.cuts.length) return <g transform={`translate(0 ${s.shift})`}>{path}</g>;
+  const xs = s.pts.map((p) => p[0]);
+  const ys = s.pts.map((p) => p[1]);
+  const x = Math.min(...xs) - s.width;
+  const y = Math.min(...ys) - s.width;
+  const box = { x, y, width: Math.max(...xs) + s.width - x, height: Math.max(...ys) + s.width - y };
+  return (
+    <g transform={`translate(0 ${s.shift})`}>
+      <mask id={`ink-cut-${s.id}`} maskUnits="userSpaceOnUse" {...box}>
+        <rect {...box} fill="#fff" />
+        {s.cuts.map((c, i) => (
+          <path key={i} d={strokePath(c.pts)} stroke="#000" strokeWidth={c.size} />
+        ))}
+      </mask>
+      {path}
+    </g>
+  );
+});
+
+function Slider({
+  label,
+  range,
+  value,
+  onChange,
+}: {
+  label: string;
+  range: { min: number; max: number; step: number };
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <input
+      type="range"
+      aria-label={label}
+      min={range.min}
+      max={range.max}
+      step={range.step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="h-8 w-44 accent-slate-900"
+    />
+  );
+}
+
+/** 調色盤常用色（色相、飽和度、明度）。 */
+const SWATCHES = [
+  [0, 0.75, 0.94],
+  [25, 0.9, 0.95],
+  [45, 0.95, 0.92],
+  [140, 0.8, 0.65],
+  [185, 0.9, 0.7],
+  [215, 0.75, 0.96],
+  [265, 0.65, 0.9],
+  [330, 0.7, 0.92],
+] as const;
+
+/** 自選筆的顏色：方塊選深淺濃淡，下面的色條選色調。 */
+function Palette() {
+  const { custom } = useInk();
+  const set = (patch: Partial<typeof custom>) => setInk({ tool: "custom", custom: { ...getInk().custom, ...patch } });
+
+  /** 按住拖曳時，回報在元件裡的位置（0～1）。 */
+  const drag = (on: (x: number, y: number) => void) => {
+    const at = (e: ReactPointerEvent<HTMLElement>) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const clamp = (n: number) => Math.max(0, Math.min(1, n));
+      on(clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height));
+    };
+    return {
+      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        at(e);
+      },
+      onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) at(e);
+      },
+    };
+  };
+
+  return (
+    <div className="w-64 space-y-3">
+      <div
+        role="img"
+        aria-label="深淺與濃淡"
+        {...drag((x, y) => set({ s: x, v: 1 - y }))}
+        className="relative h-36 touch-none rounded-lg"
+        style={{
+          background: `linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent),${hsvToHex({ h: custom.h, s: 1, v: 1 })}`,
+        }}
+      >
+        <Knob x={custom.s} y={1 - custom.v} color={hsvToHex(custom)} />
+      </div>
+      <div
+        role="img"
+        aria-label="色調"
+        {...drag((x) => set({ h: Math.min(359, x * 360) }))}
+        className="relative h-6 touch-none rounded-full"
+        style={{ background: "linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)" }}
+      >
+        <Knob x={custom.h / 360} y={0.5} color={hsvToHex({ h: custom.h, s: 1, v: 1 })} />
+      </div>
+      <div className="flex justify-between">
+        {SWATCHES.map(([h, s, v]) => (
+          <button
+            key={h}
+            type="button"
+            aria-label={`常用色 ${hsvToHex({ h, s, v })}`}
+            onClick={() => set({ h, s, v })}
+            className="h-7 w-7 rounded-full"
+            style={{ background: hsvToHex({ h, s, v }) }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Knob({ x, y, color }: { x: number; y: number; color: string }) {
+  return (
+    <span
+      className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white shadow"
+      style={{ left: `${x * 100}%`, top: `${y * 100}%`, background: color }}
+    />
   );
 }
 
