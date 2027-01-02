@@ -68,6 +68,20 @@ const CONTROLS = "a,button,summary,textarea,input,select,label";
 const NO_INK = "nav,[data-no-ink]";
 const MAX_UNDO = 100;
 
+/** 這一次放開已經處理過的指標：瀏覽器接著送來的點擊要吃掉，否則會按兩次。 */
+let swallowId: number | null = null;
+const resetSwallow = () => {
+  swallowId = null; // 新的一次按下，不能吃掉它的點擊
+};
+const swallowClick = (e: MouseEvent) => {
+  if (!e.isTrusted || !e.detail || swallowId === null) return; // 鍵盤按的 detail 是 0
+  const id = (e as PointerEvent).pointerId;
+  if (id !== undefined && id !== swallowId) return;
+  swallowId = null;
+  e.preventDefault();
+  e.stopPropagation();
+};
+
 const place = (s: Stroke): Stroke =>
   s.anchor.isConnected ? { ...s, shift: s.anchor.offsetTop - s.anchorTop } : s;
 
@@ -112,7 +126,7 @@ export interface ScratchpadHandle {
 /**
  * 整頁手寫筆記：放在題目區塊（position: relative）裡的最後面。
  * 觸控筆拖曳是寫字、輕點是按按鈕；手指照常捲動和點選。
- * 換題（元件卸載）就清空；有 draftKey 時筆跡會暫存，同一題沒做完切走再回來時還在。
+ * 有 draftKey 時筆跡會暫存，同一題還沒交出答案前，跳過或切走再回來都還在；沒有就在換題（元件卸載）時清空。
  */
 export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: Ref<ScratchpadHandle> }) {
   const ink = useInk();
@@ -194,7 +208,6 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
     const root = document.documentElement;
     let active: Active | null = null;
     let lastStroke = { at: -Infinity, x: 0, y: 0 };
-    let swallow: { id: number; until: number } | null = null;
     // 「手指也能寫」時，兩指用來捲動
     const fingers = new Map<number, number>();
     let scrolling = false;
@@ -298,7 +311,6 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
     };
 
     const down = (e: PointerEvent) => {
-      swallow = null; // 新的一次按下，不能吃掉它的點擊
       if (e.pointerType === "pen") {
         const p = getInk();
         // 第一次用觸控筆：直接開啟手寫；之後手指改回捲動，手掌碰到也不會畫到
@@ -382,7 +394,7 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
       const a = active;
       cancel();
       // 下面會自己決定要不要按下去，瀏覽器接著送來的點擊就不用了
-      swallow = { id: e.pointerId, until: performance.now() + 400 };
+      swallowId = e.pointerId;
 
       if (a.erase) {
         if (!a.moved) erase(a, a.stroke.pts[0], a.stroke.pts[0]);
@@ -420,15 +432,6 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
       if ((active || scrolling) && e.cancelable) e.preventDefault();
     };
 
-    const click = (e: MouseEvent) => {
-      if (!e.isTrusted || !swallow || performance.now() > swallow.until) return;
-      const id = (e as PointerEvent).pointerId;
-      if (id !== undefined && id !== swallow.id) return;
-      swallow = null;
-      e.preventDefault();
-      e.stopPropagation();
-    };
-
     // 長按選單、拖曳圖片或連結，都會打斷正在寫的筆畫
     const block = (e: Event) => {
       if (active) e.preventDefault();
@@ -445,7 +448,9 @@ export function Scratchpad({ draftKey, ref }: { draftKey: string | null; ref?: R
     root.addEventListener("pointerleave", leave, { signal: ac.signal });
     document.addEventListener("touchstart", touch, { ...opt, passive: false });
     document.addEventListener("touchmove", touch, { ...opt, passive: false });
-    document.addEventListener("click", click, opt);
+    // 這兩個不移除（重複加也只有一份）：按「跳過」時這個元件會先消失，點擊才送到
+    document.addEventListener("pointerdown", resetSwallow, true);
+    document.addEventListener("click", swallowClick, true);
     document.addEventListener("contextmenu", block, opt);
     document.addEventListener("dragstart", block, opt);
     return () => {
